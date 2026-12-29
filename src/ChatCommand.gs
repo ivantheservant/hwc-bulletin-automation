@@ -141,7 +141,8 @@ function planChatBatch_(batch, log, options) {
     return out;
   }
   out.logId = resume ? resume.BATCH_ID : uniqueChatBatchId_(log, batch.isoDate, batch.id);
-  out.rows.forEach(function (r) {
+  // 只讀的一段：同一張工作表只讀一次（例如還原幾項時不用重讀版本記錄）。
+  withReadSheetMemo_(function () { out.rows.forEach(function (r) {
     var logged = resume ? log.filter(function (l) {
       return l.SERVICE_DATE === out.isoDate && l.BATCH_ID === out.logId && Number(l.LINE_NO) === r.no;
     })[0] : null;
@@ -149,7 +150,7 @@ function planChatBatch_(batch, log, options) {
     if (logged && logged.STATUS !== CHAT_STATUS_.PARTIAL) { r.status = logged.STATUS; r.reply = logged.REPLY; return; }
     r.resumed = Boolean(logged);
     planChatRow_(out, r, log, options || {});
-  });
+  }); });
   refuseChatClashes_(out.rows);
   return out;
 }
@@ -213,7 +214,8 @@ function planChatFill_(plan, row) {
       : '沒有「' + name + '」這個欄位；可以填寫：' + defs.map(function (d) { return d.label; }).join('、'));
     return;
   }
-  if (def.baptismOnly && buildBulletinModel_(plan.isoDate).isBaptismSunday !== true) {
+  if (def.baptismOnly && plan.isBaptism === undefined) plan.isBaptism = buildBulletinModel_(plan.isoDate).isBaptismSunday === true;
+  if (def.baptismOnly && !plan.isBaptism) {
     bad('「' + def.label + '」只限浸禮合堂的主日填寫，這一個主日不是');
     return;
   }

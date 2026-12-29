@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+/**
+ * tests/chatskill.test.js
+ *
+ * AI 助手第一階段 E 組：docs/ai/bulletin-chat/SKILL.md 要和程式一致（動作、項目名稱、檔名、範例指令），而且不超過 6,000 字。
+ *
+ * 執行方式：node tests/chatskill.test.js
+ */
+
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { makeChatEnv, plain, makeRunner } = require('./helpers/chatEnv');
+const { findColloquial } = require('./helpers/writtenChinese');
+
+const T = makeRunner();
+const test = T.test;
+const S = makeChatEnv().sandbox;
+const TEXT = fs.readFileSync(path.join(__dirname, '..', 'docs', 'ai', 'bulletin-chat', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+const FRONT = /^---\n([\s\S]*?)\n---\n/.exec(TEXT)[1];
+
+test('K-1 不超過 6,000 字；frontmatter 的名稱正確；description 有週報的字眼，沒有「職事表」和 roster', function () {
+  assert.ok(TEXT.length <= 6000, String(TEXT.length));
+  assert.ok(/^name: bulletin-chat$/m.test(FRONT));
+  const d = /^description: (.*)$/m.exec(FRONT)[1];
+  ['週報', 'bulletin', '家事報告', '代禱事項', '崇拜程序', '奉獻', '團契聚會'].forEach(function (w) { assert.ok(d.indexOf(w) !== -1, w); });
+  assert.strictEqual(/職事表|roster/i.test(d), false);
+  assert.strictEqual(/職事表(指令|現況|交收)/.test(TEXT), false, '不可以提到另一個系統的檔案');
+});
+
+test('K-2 範例指令通過系統的格式核對，而且全部是開放的動作和欄位', function () {
+  const b = plain(S.extractChatBatches_(TEXT.slice(TEXT.indexOf('```'), TEXT.lastIndexOf('```'))));
+  assert.strictEqual(b.length, 1);
+  assert.strictEqual(b[0].error, '');
+  const labels = plain(S.chatFillFieldDefs_()).map(function (d) { return d.label; });
+  b[0].rows.forEach(function (r) {
+    assert.strictEqual(r.error, '');
+    if (r.fields.欄位) assert.ok(labels.indexOf(r.fields.欄位) !== -1, r.fields.欄位);
+  });
+});
+
+test('K-3 每一個開放的動作、每一個項目名稱、換行記號、三個檔案名稱都有寫', function () {
+  Object.keys(S.CHAT_ACTIONS_).forEach(function (k) { assert.ok(TEXT.indexOf('**' + S.CHAT_ACTIONS_[k] + '**') !== -1, S.CHAT_ACTIONS_[k]); });
+  Object.keys(S.CHAT_FIELDS_).forEach(function (k) { assert.ok(TEXT.indexOf(S.CHAT_FIELDS_[k]) !== -1); });
+  const names = plain(S.readChatNames_());
+  [names.folderName, names.prefix + '_', names.statusDoc, S.CHAT_LINE_BREAK_TOKEN_].forEach(function (n) { assert.ok(TEXT.indexOf(n) !== -1, n); });
+});
+
+test('K-4 必須有的規則：第一行格式、最後更新時間、兩個回覆、下一個訊息、提交位置兩個版本、確認碼要使用者親自說出', function () {
+  ['你的要求：……｜主日：……', '最後更新時間', '改動清單', '下一個訊息', 'My Drive 最外層', '「週報交收」資料夾（同工版）', '親自說出 4 個數字', '連同欄頂的日期', '模型選 Auto', '〔複製現況〕', '不可以搜尋 Gmail']
+    .forEach(function (s) { assert.ok(TEXT.indexOf(s) !== -1, s); });
+});
+
+test('K-5 用香港書面語；沒有電郵和檔案 ID', function () {
+  assert.deepStrictEqual(findColloquial(TEXT).map(function (h) { return h.context; }), []);
+  assert.strictEqual(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|[A-Za-z0-9_-]{25,}/.test(TEXT), false);
+});
+
+T.done();
