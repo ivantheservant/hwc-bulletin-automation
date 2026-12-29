@@ -20,6 +20,77 @@ var WEEKDAY_LABELS_ = Object.freeze({
   THURSDAY: '四', FRIDAY: '五', SATURDAY: '六'
 });
 
+/** 獨立審查 A-06：「這一次自動寄送已由某次執行負責」的指令碼屬性鍵前綴（兩個帳戶共用同一份屬性）。 */
+var SEND_CLAIM_PREFIX_ = 'SEND_CLAIM_';
+
+/** 登記的有效期：星期一寄的主日在七日之內，八日之後的登記已經沒有作用。 */
+var SEND_CLAIM_TTL_MS_ = 8 * 24 * 3600 * 1000;
+
+/** 登記時最多等指令碼鎖幾多毫秒。 */
+var SEND_CLAIM_LOCK_WAIT_MS_ = 60000;
+
+/**
+ * 用途：獨立審查 A-06：自動寄信之前，在指令碼鎖之內登記「這一次由本次執行負責」。兩個帳戶各自安裝了觸發器時，
+ *   只有第一個登記到。試行與正式分開登記；順手清走過期的登記。鎖只在登記時拿着，寄信期間不拿。
+ *   拿不到鎖或者讀寫不到登記時回 `claimed:false`——寧可漏寄（管理員摘要會講、可以用選單補寄），
+ *   也不要重寄（寄出了收不回）。
+ * Args:
+ *   kind {string} 哪一種寄送（`'WEEKLY'`、`'ADMIN_DIGEST'`）。
+ *   dateIso {string} 星期一流程是目標主日；管理員摘要是當日。
+ *   dryRun {boolean} 是不是試行。
+ *   nowMs {number} 現在（毫秒）。
+ * Returns:
+ *   {{claimed:boolean, reason:string, message:string}} `reason`：`OK`／`ALREADY`（已有有效登記）／
+ *     `LOCK_BUSY`／`ERROR`。
+ * Raises:
+ *   （無）
+ */
+function claimScheduledSend_(kind, dateIso, dryRun, nowMs) {
+  var key = sendClaimKey_(kind, dateIso, dryRun);
+  try {
+    return withScriptLock_('claimScheduledSend_', SEND_CLAIM_LOCK_WAIT_MS_, function () {
+      var props = PropertiesService.getScriptProperties();
+      var existing = props.getProperty(key);
+      if (existing && nowMs - Number(existing) < SEND_CLAIM_TTL_MS_) {
+        return { claimed: false, reason: 'ALREADY', message: '' };
+      }
+      props.setProperty(key, String(nowMs));
+      removeExpiredSendClaims_(props, nowMs);
+      return { claimed: true, reason: 'OK', message: '' };
+    }, function () {
+      return { claimed: false, reason: 'LOCK_BUSY', message: '等了 ' + (SEND_CLAIM_LOCK_WAIT_MS_ / 1000) + ' 秒仍拿不到指令碼鎖。' };
+    });
+  } catch (err) {
+    return { claimed: false, reason: 'ERROR', message: (err && err.message) ? err.message : String(err) };
+  }
+}
+
+/** 登記用的指令碼屬性鍵。純函式。 */
+function sendClaimKey_(kind, dateIso, dryRun) {
+  return SEND_CLAIM_PREFIX_ + kind + '_' + (dryRun ? 'DRY' : 'LIVE') + '_' + dateIso;
+}
+
+/** 清走過期的登記。只是整理工作：失敗不影響寄送（下一次登記再清）。 */
+function removeExpiredSendClaims_(props, nowMs) {
+  try {
+    var all = props.getProperties();
+    Object.keys(all).forEach(function (k) {
+      if (k.indexOf(SEND_CLAIM_PREFIX_) === 0 && !(nowMs - Number(all[k]) < SEND_CLAIM_TTL_MS_)) props.deleteProperty(k);
+    });
+  } catch (err) {
+    // 清不到不要緊：過期的登記在 claimScheduledSend_() 內本來就當作沒有。
+  }
+}
+
+/** 撤回登記（只在確定一封都沒有寄出時用）。撤不回不要緊：最多當日不再重試。 */
+function releaseScheduledSend_(kind, dateIso, dryRun) {
+  try {
+    PropertiesService.getScriptProperties().deleteProperty(sendClaimKey_(kind, dateIso, dryRun));
+  } catch (err) {
+    // 撤不回就保留登記。
+  }
+}
+
 /**
  * 用途：觸發器**唯一**會呼叫的入口函式。目標主日＝**真正的今日**之後（含今日）最近的一個星期日
  *   （`weeklyTriggerTargetSunday_()`）。那一期已經**真的寄過**（SendLog 有非試行的 SENT）就記一筆
@@ -63,6 +134,27 @@ function weeklyBulletinSendTrigger_() {
         message: '算出來的目標日期（' + targetIso + '，今天 ' + todayIso
           + '）不是星期日，不猜測正確日期，直接結束，不寄送任何郵件。'
           + '這代表 weeklyTriggerTargetSunday_()／nextSundayOnOrAfter_() 被改壞了。'
+      });
+      return;
+    }
+
+    // 獨立審查 A-06：寄任何信之前先登記。另一個帳戶的觸發器（或重複執行）登記不到，就甚麼都不寄。
+    var claim = claimScheduledSend_('WEEKLY', targetIso, isDryRun_(), new Date().getTime());
+    if (!claim.claimed) {
+      if (claim.reason === 'ALREADY') {
+        // 不可以用 WEEKLY_SEND_SKIPPED：管理員摘要會當成流程已執行，掩蓋第一次執行中途失敗。
+        appendAuditLog_({
+          action: 'WEEKLY_SEND_DUPLICATE', sheetName: SHEETS.SEND_LOG, rowKey: targetIso,
+          notes: '星期一自動寄送：' + targetIso + ' 已由另一次執行負責（例如兩個帳戶各安裝了觸發器），'
+            + '這一次不寄任何郵件。今日 ' + todayIso + '。'
+        });
+        return;
+      }
+      appendErrorLog_({
+        source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'weeklyBulletinSendTrigger_',
+        errorCode: 'WEEKLY_SEND_CLAIM_FAILED',
+        message: '星期一自動寄送（' + targetIso + '）登記不到，為免重複寄出，這一次不寄任何郵件：' + claim.message
+          + '　請確認沒有寄出之後，按選單「試寄星期一草稿預覽信」補寄。'
       });
       return;
     }
