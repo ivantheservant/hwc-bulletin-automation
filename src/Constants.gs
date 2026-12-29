@@ -22,7 +22,7 @@ var APP_NAME = '週報系統';
 /** 「關於本系統」對話框顯示的版本字串。 */
 // 2026-11-03（多堂會／其他教會：方便日後支援和更新）：版本號＝部署日期（yyyy.MM.dd，同一日第二次部署加 -2）。
 //    每次改版要同時在 docs/更新說明.md 最上面加一段同一個版本號（tests/version.test.js 守住）。
-var APP_VERSION = '2026.12.30';
+var APP_VERSION = '2026.12.30-2';
 
 /** 本 repo 的網址（公開）。 */
 var REPO_URL = 'https://github.com/ivantheservant/hwc-bulletin-automation';
@@ -901,6 +901,9 @@ var ROSTER_NOT_A_PERSON_TEXTS_DEFAULT = '（待填）,⚠ 未能安排,—,特�
  */
 var ROSTER_NOT_APPLICABLE_RULE_FLAGS_DEFAULT = 'HARD_COMMUNION_FIRST_SUNDAY,HARD_SPECIAL_SUNDAY_SKIP';
 
+/** 合堂種類代號 → 名稱的預設值（Config 預設、src/CombinedService.gs、src/RosterRead.gs 共用，只寫一次）。 */
+var COMBINED_KIND_NAMES_DEFAULT_ = 'COMBINED=合堂,BAPTISM=浸禮,ANNIVERSARY=堂慶';
+
 var DEFAULTS = Object.freeze([
   { key: CONFIG_KEYS.ROSTER_SPREADSHEET_ID, value: '', note: '職事表試算表 ID，由 Ivan 填' },
   { key: CONFIG_KEYS.ROSTER_SHEET_ASSIGNMENTS, value: 'RosterAssignments', note: '職事表內「事奉分配」工作表的名稱' },
@@ -1124,14 +1127,14 @@ var DEFAULTS = Object.freeze([
   { key: CONFIG_KEYS.SPECIAL_SERVICE_TEMPLATE_DEFAULT, value: 'TPL_NORMAL', note: '填寫介面「建立特別崇拜」（非主日，例如受苦節）時預設的程序範本 ID；建立之後可以在那一期的程序範本下拉改' },
   { key: CONFIG_KEYS.CONTENT_REPEAT_UNTIL_NEXT_QUARTER_WEEKS, value: '13', note: '內容表「家事報告」「代禱事項」的「連續到」可以選到下一季的幾多個主日（下一季的週報會自動由這一季的內容表帶入）。0＝只可以選本季。改了之後要在填寫介面按「更新本季內容表…」才會更新下拉' },
   { key: CONFIG_KEYS.COMBINED_KIND_TEMPLATES, value: 'COMBINED=TPL_COMBINED,BAPTISM=TPL_COMBINED_BAPTISM,ANNIVERSARY=TPL_ANNIVERSARY', note: '職事表合堂主日的種類代號（ServiceDates.CombinedKind）→ 程序範本 ID，格式「代號=範本ID」逗號分隔。程序範本留空＝自動時，合堂種類排在每週標題關鍵詞之前；代號不在這裏會在警告說明，並改用每週標題判斷' },
-  { key: CONFIG_KEYS.COMBINED_KIND_NAMES, value: 'COMBINED=合堂,BAPTISM=浸禮,ANNIVERSARY=堂慶', note: '職事表合堂種類代號 → 名稱，格式「代號=名稱」逗號分隔（應與職事表 Config 的 COMBINED_SERVICE_KINDS 一致）。合堂週的標題：職事表每週標題優先；沒有就用合堂名稱（CombinedName）；再沒有就用這裏的名稱' },
+  { key: CONFIG_KEYS.COMBINED_KIND_NAMES, value: COMBINED_KIND_NAMES_DEFAULT_, note: '職事表合堂種類代號 → 名稱，格式「代號=名稱」逗號分隔（應與職事表 Config 的 COMBINED_SERVICE_KINDS 一致）。合堂週的標題：職事表每週標題優先；沒有就用合堂名稱（CombinedName）；再沒有就用這裏的名稱' },
   { key: CONFIG_KEYS.WEBAPP_VIEWER_EMAILS, value: '', note: '只可以看填寫介面、不可以修改的電郵，逗號分隔。同時在 WEBAPP_ALLOWED_EMAILS 的人當作可以修改' },
   { key: CONFIG_KEYS.CONTENT_SHEET_LINK_ACCESS, value: 'VIEW', note: '內容表給教會網域的連結權限：VIEW＝網域內只可以看（CONTENT_SHEET_EDITOR_GROUPS 的人可以修改）；EDIT＝網域內任何人都可以修改（舊做法）。改了之後在填寫介面按「更新本季內容表…」才套用到現有的內容表' },
   { key: CONFIG_KEYS.CONTENT_SHEET_EDITOR_GROUPS, value: 'CC,DB,ADMIN,IT,WORSHIP', note: '內容表可以修改的 Recipients 組別（逗號分隔，按 GROUP_NAME；只計 ACTIVE=TRUE）。CONTENT_SHEET_LINK_ACCESS=VIEW 時才有作用' },
   { key: CONFIG_KEYS.CONTENT_SHEET_FINANCE_EDITOR_GROUPS, value: 'DB,ADMIN,IT', note: '內容表「財政報告」分頁可以修改的 Recipients 組別（逗號分隔）。留空＝不另外限制（與其他分頁相同）' },
   // ---- 2026-11-02 ----
   { key: CONFIG_KEYS.ATTENDANCE_COMBINED_COLUMN_LABEL, value: '合堂', note: '合堂主日之後那一期，人數表只印一欄（崇拜／祈禱會／兒童三格）時那一欄的標題（Word 範本 {{ATTENDANCE_COMBINED_LABEL}}；2025 年的週報用過「三堂聯合」）。內容表「崇拜人數」那一日填了合堂三格就印這一欄，十二格那一張表不印' },
-  { key: CONFIG_KEYS.YEAR_LOGO_FILE_ID, value: '', note: '雲端硬碟上年度 logo 圖片（JPG／PNG）的檔案 ID；留空＝用範本內的圖。圖片會縮放到範本原本的框（8.43×3.24 cm，約 2.6:1），比例不同會變形，請先裁好。' },
+  { key: CONFIG_KEYS.YEAR_LOGO_FILE_ID, value: '', note: '雲端硬碟上年度 logo 圖片（JPG／PNG）的檔案 ID；留空＝用範本內的圖。可以按年份填：2026=檔案ID,2027=檔案ID（用主日的年份，沒有列出的年份用範本內的圖）。圖片會縮放到範本原本的框（8.43×3.24 cm，約 2.6:1），比例不同會變形，請先裁好。' },
   // ⚠️ 預設名單不可以寫死在程式（公開 repo 不可以有真實電郵）：「初始化工作表」寫入 Config 時、以及 Config 未有這個鍵時，
   //    由 emailAllowlistSeedValue_()（src/MailGuard.gs）即時算出——本系統帳戶，加同一個網域的 hwc 信箱。
   { key: CONFIG_KEYS.EMAIL_ALLOWLIST, value: '', note: '所有寄出的電郵只會寄給這個名單內的地址；留空＝不限制。DRY_RUN 仍然是總開關' },

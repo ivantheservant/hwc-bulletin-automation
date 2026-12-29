@@ -222,6 +222,7 @@ function sendConflictNoticeIfNeeded_(isoDate) {
   var plainBody = buildConflictNoticePlainText_(isoDate, fresh, { churchName: churchName });
 
   var sendLogRows = [];
+  var sentCount = 0;
   recipientsResult.recipients.forEach(function (recipient) {
     var status = 'CONFLICT_NOTICE';
     var errorMessage = '';
@@ -234,6 +235,8 @@ function sendConflictNoticeIfNeeded_(isoDate) {
         if (!mailOutcome.sent) {
           status = 'NOT_ALLOWED';
           errorMessage = mailOutcome.message;
+        } else {
+          sentCount++;
         }
       } catch (mailErr) {
         status = 'FAILED';
@@ -256,6 +259,17 @@ function sendConflictNoticeIfNeeded_(isoDate) {
 
   writeSendLogRows_(sendLogRows);
 
+  // 獨立審查 A-14：一封都沒有寄出（全部失敗或不在寄送名單）就不可以記「已通知」，否則同一個衝突以後不再提醒。
+  if (!dryRun && sentCount === 0) {
+    appendErrorLog_({
+      source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'sendConflictNoticeIfNeeded_', errorCode: 'CONFLICT_NOTICE_NOT_SENT',
+      message: '職事表分歧提醒（' + isoDate + '）一封都沒有寄出，下一次會再試。詳情見 SendLog。'
+    });
+    return {
+      sent: false, reason: 'NOT_SENT', dryRun: dryRun, conflictCount: diff.conflictCount,
+      notifiedCount: 0, recipientCount: recipientsResult.recipients.length
+    };
+  }
   if (!dryRun) {
     recordNotifiedFingerprints_(isoDate, fresh);
   }

@@ -723,7 +723,7 @@ function isRoundTripSafeCellValue_(value, isTextColumn) {
  *   rowNo {number} 真實行號。
  *   valuesByField {Object<string,*>} 機器鍵 → 要寫的值（呼叫方已經 `sanitizeCellText_()`）。不在 `def.keys` 的鍵略過
  *     （與單格版本回 `false` 一樣）。
- *   options {{currentRow:(Array|undefined), maxGap:(number|undefined)}=} 見上。
+ *   options {{currentRow:(Array|function():Array|undefined), maxGap:(number|undefined)}=} 見上。
  * Returns:
  *   {{segments:number, cells:number, gapCells:number}} 寫了幾段（＝`setValues()`／`setValue()` 的次數）、
  *     幾格有改動的、幾格是原值寫回的。
@@ -734,7 +734,9 @@ function setRowCellsTextSafe_(sheet, def, rowNo, valuesByField, options) {
   if (!sheet || !def) return out;
   var opts = options || {};
   var currentRow = Array.isArray(opts.currentRow) ? opts.currentRow : null;
-  var maxGap = (currentRow && Number(opts.maxGap) > 0) ? Number(opts.maxGap) : 0;
+  // 給函式的話，真的要合併時才讀（獨立審查 C-10：要用寫入前一刻的值）。
+  var readCurrentRow = typeof opts.currentRow === 'function' ? opts.currentRow : null;
+  var maxGap = ((currentRow || readCurrentRow) && Number(opts.maxGap) > 0) ? Number(opts.maxGap) : 0;
 
   var cells = [];
   Object.keys(valuesByField || {}).forEach(function (fieldKey) {
@@ -746,6 +748,7 @@ function setRowCellsTextSafe_(sheet, def, rowNo, valuesByField, options) {
   cells.sort(function (a, b) { return a.col - b.col; });
 
   function gapCellsBetween(fromCol, toCol) {
+    if (!currentRow) currentRow = readCurrentRow();
     var gap = [];
     for (var col = fromCol + 1; col < toCol; col++) {
       var key = def.keys[col - 1];

@@ -230,8 +230,11 @@ var CARRY_OVER_CACHE_VERSION_ = '2026-11-03';
 /** 2026-11-03：記錄的有效期（秒）。真正的把關是修改時間；有效期是防雲端硬碟的修改時間偶然遲更新。 */
 var CARRY_OVER_CACHE_MAX_AGE_SEC_ = 600;
 
-/** 2026-11-03：一個指令碼屬性放得下的字數上限（再大就不記，照舊打開上一季內容表）。 */
-var CARRY_OVER_CACHE_MAX_CHARS_ = 8500;
+/**
+ * 2026-11-03：一個指令碼屬性放得下的上限（Google 是 9 KB；再大就不記，照舊打開上一季內容表）。
+ * 獨立審查 C-09：以 UTF-8 位元組計，不是字數——中文一個字三個位元組，以前按字數計，寫入會失敗。
+ */
+var CARRY_OVER_CACHE_MAX_BYTES_ = 8500;
 
 /**
  * 用途：讀「上一季連續到」的記錄；版本、修改時間、本季第一個主日、上一季 ID 任何一項對不上，或者過期、壞了，回 `null`。
@@ -265,7 +268,8 @@ function storeCarryOverCache_(key, match, result) {
   try {
     if (containsDateValue_(result)) return false;
     var raw = JSON.stringify({ match: match, result: result });
-    if (raw.length > CARRY_OVER_CACHE_MAX_CHARS_) return false;
+    // writeTimedScriptProperty_() 會再包一層 JSON（引號變成 \\"），所以量包好之後的長度。
+    if (utf8ByteLength_(JSON.stringify(raw)) > CARRY_OVER_CACHE_MAX_BYTES_) return false;
     writeTimedScriptProperty_(key, raw);
     return true;
   } catch (err) {

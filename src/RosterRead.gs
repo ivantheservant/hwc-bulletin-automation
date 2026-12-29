@@ -522,6 +522,19 @@ function fetchRosterTables_(spreadsheetId, sheetNames) {
 }
 
 /**
+ * 用途：讀職事表試算表的時區（「時區一致」檢查用）。唯讀。
+ * Args: （無）
+ * Returns:
+ *   {string}
+ * Raises:
+ *   Error 開不到職事表時原樣拋出。
+ */
+function readRosterTimeZone_() {
+  var id = String(getConfig_(CONFIG_KEYS.ROSTER_SPREADSHEET_ID, '') || '').trim();
+  return String(SpreadsheetApp.openById(id).getSpreadsheetTimeZone() || '').trim();
+}
+
+/**
  * 用途：讀取職事表其中一張工作表的白名單欄位：第 2 行當機器鍵、第 3 行
  *   起是資料。用機器鍵對照欄位位置（不是照固定欄數讀），白名單以外的欄
  *   完全不會被碰——工作表多出其他欄位（不論是本來就有、還是對方日後
@@ -821,7 +834,7 @@ function buildRosterSnapshot_(tables, isoDate, options) {
   snapshot.special = buildRosterWeekTitle_(serviceDateRow);
   if (!snapshot.special && snapshot.combined) {
     snapshot.special = {
-      title: combinedServiceTitle_(snapshot.combined, opts.combinedKindNames || parseCodeValueList_('COMBINED=合堂,BAPTISM=浸禮,ANNIVERSARY=堂慶')),
+      title: combinedServiceTitle_(snapshot.combined, opts.combinedKindNames || parseCodeValueList_(COMBINED_KIND_NAMES_DEFAULT_)),
       type: '', source: 'COMBINED'
     };
   }
@@ -1172,7 +1185,7 @@ function rosterPersonTextOrBlank_(text, notAPersonTexts) {
  *
  *   名字的來源（職事表第八十二輪說明第 1、3.1、4 節）：
  *     - 有 PersonID、NameMapping 找得到 → `NameMapping.NameTC`。
- *     - 有 PersonID、NameMapping 找不到 → `PersonNameSnapshot`（去掉顯示字），記一筆警告。
+ *     - 有 PersonID、NameMapping 找不到（或者姓名空白） → `PersonNameSnapshot`（去掉顯示字），記一筆警告。
  *     - 沒有 PersonID → `PersonNameSnapshot`（外請講員、臨時幫手）；是「（待填）」「—」
  *       「待確認」之類的顯示字就當空白（未排定），**不記警告**——那是職事表正常的顯示，
  *       不是錯。
@@ -1195,8 +1208,14 @@ function resolveRosterAssignmentPerson_(a, nameByPersonId, warnings, notAPersonT
   if (a.PersonID) {
     personId = a.PersonID;
     var match = nameByPersonId[a.PersonID];
-    if (match) {
+    if (match && String(match.NameTC === null || match.NameTC === undefined ? '' : match.NameTC).trim() !== '') {
       personName = match.NameTC;
+    } else if (match) {
+      // 獨立審查 A-28：有這個人而姓名是空白，照用職事表寫的名字，並講出來（以前會靜靜變成空白）。
+      warnings.push({
+        code: 'PERSON_NAME_BLANK_IN_NAME_MAPPING',
+        message: 'PersonID「' + a.PersonID + '」（崗位 ' + a.PostID + '）在職事表 NameMapping 的姓名是空白，已改用 PersonNameSnapshot。'
+      });
     } else {
       warnings.push({
         code: 'PERSON_NOT_FOUND_IN_NAME_MAPPING',

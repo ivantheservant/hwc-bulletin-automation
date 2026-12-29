@@ -1146,7 +1146,12 @@ test('R-058 c. 測試季度：LEAD_DAYS＝0（不限）時用 92 日；沒有測
 
 test('R-058 d. 時區一致：三者相同 → 🟢；任何一個不同 → 🔴 並列出三個值；讀不到 → 🟡', function () {
   const same = makeEnv({ spreadsheetTz: 'Pacific/Auckland' });
+  // 2026-12-30：職事表試算表的時區亦要核對；這一組環境開不到職事表 → 🟡，讀得到而且相同才 🟢。
+  assert.strictEqual(goLiveItem(same, '時區一致').status, S_(same).YELLOW);
+  same.sandbox.readRosterTimeZone_ = function () { return 'Pacific/Auckland'; };
   assert.strictEqual(goLiveItem(same, '時區一致').status, S_(same).GREEN);
+  same.sandbox.readRosterTimeZone_ = function () { return 'Asia/Hong_Kong'; };
+  assert.strictEqual(goLiveItem(same, '時區一致').status, S_(same).RED);
 
   const diffSheet = makeEnv({ spreadsheetTz: 'America/Los_Angeles' });
   const red = goLiveItem(diffSheet, '時區一致');

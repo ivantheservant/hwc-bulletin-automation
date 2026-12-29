@@ -219,7 +219,7 @@ test('YL-11 Config 有 YEAR_LOGO_FILE_ID（預設空白，說明講明 JPG／PNG
   const entryDef = sb.DEFAULTS.filter(function (d) { return d.key === 'YEAR_LOGO_FILE_ID'; })[0];
   assert.ok(entryDef);
   assert.strictEqual(entryDef.value, '');
-  assert.strictEqual(entryDef.note, '雲端硬碟上年度 logo 圖片（JPG／PNG）的檔案 ID；留空＝用範本內的圖。圖片會縮放到範本原本的框（8.43×3.24 cm，約 2.6:1），比例不同會變形，請先裁好。');
+  assert.strictEqual(entryDef.note, '雲端硬碟上年度 logo 圖片（JPG／PNG）的檔案 ID；留空＝用範本內的圖。可以按年份填：2026=檔案ID,2027=檔案ID（用主日的年份，沒有列出的年份用範本內的圖）。圖片會縮放到範本原本的框（8.43×3.24 cm，約 2.6:1），比例不同會變形，請先裁好。');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

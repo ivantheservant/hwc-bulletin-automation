@@ -357,10 +357,10 @@ test('countRosterStatuses_：空白算「未算過」，不算 OK', function () 
 test('describeRosterStatusCounts_：有「未算過」就一定要印出來', function () {
   const env = makeEnv({});
   const withUnknown = env.sandbox.describeRosterStatusCounts_({ OK: 1, UNKNOWN: 2 });
-  assert.ok(withUnknown.indexOf('未算過 2') !== -1, withUnknown);
+  assert.ok(withUnknown.indexOf('未核對過 2') !== -1, withUnknown);
 
   const withoutUnknown = env.sandbox.describeRosterStatusCounts_({ OK: 1, UNKNOWN: 0 });
-  assert.strictEqual(withoutUnknown.indexOf('未算過'), -1,
+  assert.strictEqual(withoutUnknown.indexOf('未核對過'), -1,
     '沒有「未算過」時不應該多印一段：' + withoutUnknown);
 });
 

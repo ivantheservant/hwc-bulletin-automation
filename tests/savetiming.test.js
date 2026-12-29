@@ -160,7 +160,12 @@ test('SV-3 同一個 payload、同一個真入口：全部工作表逐格相同�
     const dropTime = function (rows) {
       const keys = neu.sandbox.COLUMNS[neu.sandbox.SHEET_ID_BY_NAME[name]].keys;
       const drop = keys.map(function (k, i) { return /(_AT|^TIMESTAMP)$/.test(k) ? i : -1; }).filter(function (i) { return i >= 0; });
-      return rows.map(function (row) { return row.filter(function (v, i) { return drop.indexOf(i) === -1; }); });
+      // 版本編號含秒數（2027-11-14-20261229T172957），兩個環境跨秒執行就不同，一律遮蔽。
+      return rows.map(function (row) {
+        return row.filter(function (v, i) { return drop.indexOf(i) === -1; }).map(function (v) {
+          return typeof v === 'string' ? v.replace(/\b\d{8}T\d{6}\b/g, '<版本時間>') : v;
+        });
+      });
     };
     assert.deepStrictEqual(dropTime(dumpSheet(neu, name, timeCols[name])), dropTime(dumpSheet(old, name, timeCols[name])), name + ' 內容逐格相同');
   });

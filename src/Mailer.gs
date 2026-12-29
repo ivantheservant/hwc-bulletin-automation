@@ -438,6 +438,14 @@ function menuTestSendBulletin_() {
       return;
     }
 
+    // 獨立審查 A-18：正式模式會真的寄給全部收件人，先問一次（與「試寄星期一草稿預覽信」一致）。
+    if (!isDryRun_()) {
+      var confirm = ui.alert('真的寄出',
+        'Config 的 DRY_RUN 是 FALSE：會真的把 ' + isoDate + ' 的週報寄給 Recipients 內的收件人。確定嗎？',
+        ui.ButtonSet.YES_NO);
+      if (confirm !== ui.Button.YES) return;
+    }
+
     var result = sendBulletinForDate_(isoDate, {});
     ui.alert(
       '試寄完成',

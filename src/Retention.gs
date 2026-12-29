@@ -286,12 +286,7 @@ function setFillGridHidden_(quarterId, hidden) {
  *   Error 讀 `ContentSheets` 失敗時原樣拋出。
  */
 function findContentSheetRowAnyState_(quarterId) {
-  var target = String(quarterId || '').trim();
-  if (!target) return null;
-  var matches = readSheet_(SHEETS.CONTENT_SHEETS).filter(function (r) {
-    return String(r.QUARTER_ID || '').trim() === target;
-  });
-  return matches.length > 0 ? matches[matches.length - 1] : null;
+  return pickContentSheetRow_(readSheet_(SHEETS.CONTENT_SHEETS), quarterId);
 }
 
 /**
@@ -396,9 +391,18 @@ function archiveQuarter_(quarterId, options) {
     return out;
   }
 
-  out.weekRows = setQuarterArchivedFlag_(qid, true);
-  out.fillGrid = setFillGridHidden_(qid, true);
-  out.contentSheet = setContentSheetArchived_(qid, true, config.archiveFolderId);
+  // 獨立審查 A-27：與儲存同一把鎖；動手之前先記一筆，中途中斷亦查得到做過甚麼。
+  withScriptLock_('archiveQuarter_', SAVE_LOCK_WAIT_MS_, function () {
+    appendAuditLog_({
+      action: 'ARCHIVE_QUARTER_START', sheetName: SHEETS.BULLETIN_WEEKS, rowKey: qid,
+      notes: '開始封存季度 ' + qid + '。之後沒有 ARCHIVE_QUARTER 一筆，代表中途停了，再封存一次就可以補完。'
+    });
+    out.weekRows = setQuarterArchivedFlag_(qid, true);
+    out.fillGrid = setFillGridHidden_(qid, true);
+    out.contentSheet = setContentSheetArchived_(qid, true, config.archiveFolderId);
+  }, function () {
+    throw buildLockTimeoutError_(SAVE_LOCK_WAIT_MS_, '請稍等再封存一次。');
+  });
   out.blockers = blockers;
 
   appendAuditLog_({
@@ -436,14 +440,22 @@ function unarchiveQuarter_(quarterId) {
     return out;
   }
 
-  out.weekRows = setQuarterArchivedFlag_(qid, false);
   // 內容表 v2：季度填寫表已停用，取消封存時不再取消隱藏 Fill_（以前會 showSheet()，令已停用的
   // 分頁重新出現，同工以為仍然可以在那裏填）。
   out.fillGrid = {
     ok: true, sheetName: fillGridSheetName_(qid),
     message: '季度填寫表已停用，' + fillGridSheetName_(qid) + ' 維持隱藏。'
   };
-  out.contentSheet = setContentSheetArchived_(qid, false, config.archiveFolderId);
+  withScriptLock_('unarchiveQuarter_', SAVE_LOCK_WAIT_MS_, function () {
+    appendAuditLog_({
+      action: 'UNARCHIVE_QUARTER_START', sheetName: SHEETS.BULLETIN_WEEKS, rowKey: qid,
+      notes: '開始取消封存季度 ' + qid + '。之後沒有 UNARCHIVE_QUARTER 一筆，代表中途停了，再做一次就可以補完。'
+    });
+    out.weekRows = setQuarterArchivedFlag_(qid, false);
+    out.contentSheet = setContentSheetArchived_(qid, false, config.archiveFolderId);
+  }, function () {
+    throw buildLockTimeoutError_(SAVE_LOCK_WAIT_MS_, '請稍等再取消封存一次。');
+  });
 
   appendAuditLog_({
     action: 'UNARCHIVE_QUARTER', sheetName: SHEETS.BULLETIN_WEEKS,

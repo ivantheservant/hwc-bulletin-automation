@@ -256,7 +256,8 @@ test('B-5 選單 menuImportFromContentSheet_（真入口）：BulletinWeeks 的�
   assert.ok(oa > 13 * 15, '舊做法逐筆寫：' + oa);
   // BulletinWeeks 整份只讀一次（以前每一格改動讀一次）。
   // 整份匯入自己讀一次；其餘是每個主日存版本時讀週報（readWeekStateForSnapshot_，不是這一次改動的範圍）。
-  assert.ok(nr.getValues <= DATES.length * 2, 'BulletinWeeks 讀取次數：' + nr.getValues);
+  // 獨立審查 C-10：每個主日寫入前一刻再讀那一行（中間沒有改動的格要用最新的值），所以每個主日多一次。
+  assert.ok(nr.getValues <= DATES.length * 3, 'BulletinWeeks 讀取次數：' + nr.getValues);
   assert.ok(or.getValues > 13 * 15, '舊做法每格改動讀一次整張表：' + or.getValues);
   assert.deepStrictEqual(dumpSheet(neu, 'BulletinWeeks'), dumpSheet(old, 'BulletinWeeks'));
 });

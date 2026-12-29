@@ -173,9 +173,13 @@ function detectWeeklyFlowMissing_(input) {
   if (weekdayIndex < 0) {
     return { checked: false, missing: false, sendIso: '', reason: 'Config SEND_WEEKDAY 不是合法的星期幾' };
   }
-  // 寄送日：目標主日（星期日）之前最近一個 SEND_WEEKDAY（星期日當寄送日就是上一個星期日）。
-  var daysBack = (7 - weekdayIndex) % 7;
-  if (daysBack === 0) daysBack = 7;
+  // 寄送日：目標主日（星期日）之前最近一個 SEND_WEEKDAY。
+  // 獨立審查 A-17：寄送日是星期日時，觸發器寄的就是當日那一期（weeklyTriggerTargetSunday_() 含今日），
+  //   在主日之前沒有可以判斷的日子；以前當成上一個星期日，會每週誤報。
+  if (weekdayIndex === 0) {
+    return { checked: false, missing: false, sendIso: targetIso, reason: '寄送日就是主日當日，主日之前判斷不到' };
+  }
+  var daysBack = 7 - weekdayIndex;
   var sendIso = addDaysToIsoDate_(targetIso, -daysBack);
   if (!(todayIso > sendIso && todayIso < targetIso)) {
     return { checked: false, missing: false, sendIso: sendIso, reason: '今日不在寄送日之後、目標主日之前' };
@@ -322,6 +326,11 @@ function runAdminDailyDigest_(options) {
         lines.push('【星期一自動流程】');
         lines.push('星期一自動流程本週未見執行（目標主日 ' + schedule.isoDate + '），請按選單「試寄星期一草稿預覽信」補寄。');
       }
+    } else {
+      // 核對不到（例如讀不到 SendLog）不可以當作「已經執行」。
+      if (lines.length > 0) lines.push('');
+      lines.push('【星期一自動流程】');
+      lines.push('核對不到本週有沒有執行：' + schedule.reason);
     }
 
     if (lines.length === 0) {

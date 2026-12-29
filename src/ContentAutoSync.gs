@@ -231,6 +231,8 @@ function runContentAutoSync_(options) {
   // R-060：同一次觸發所有季度共用一個時間預算。
   var runStartMs = Date.now();
   var budgetSpent = false;
+  var openedAny = false;
+  var budgetMs = contentImportBudgetMs_({ timeBudgetSec: opts.timeBudgetSec });
 
   var contentRows = readSheet_(SHEETS.CONTENT_SHEETS);
   var activeFileIdByQuarter = {};
@@ -274,12 +276,15 @@ function runContentAutoSync_(options) {
     }
 
     // R-060：前面的季度已經用完這一次的時間預算：不開檔、不記修改時間，下一次觸發再做。
+    // 獨立審查 C-07：前面的季度只是比較（沒有改動）亦會用時間，所以每一季開始之前都核對一次。
+    if (openedAny && !budgetSpent && Date.now() - runStartMs >= budgetMs) budgetSpent = true;
     if (budgetSpent) {
       entry.status = 'DEFERRED';
       entry.message = '這一次觸發的匯入時間預算用完了，下一次觸發才處理這一季。';
       return;
     }
 
+    openedAny = true;
     try {
       var preview = previewContentImport_(qid, { isoDates: dates });
       if (!preview.ok) {
@@ -309,7 +314,9 @@ function runContentAutoSync_(options) {
         return;
       }
       var applied = applyContentImport_(qid, {
-        isoDates: dates, budgetStartMs: runStartMs, timeBudgetSec: opts.timeBudgetSec
+        isoDates: dates, budgetStartMs: runStartMs, timeBudgetSec: opts.timeBudgetSec,
+        // C-07：用回剛剛讀好的內容表，不再打開多一次（計畫在鎖內照樣用週報最新狀態重算）。
+        precomputedPreview: preview
       });
       if (!applied.ok) {
         entry.status = 'FAILED';

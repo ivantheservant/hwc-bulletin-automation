@@ -319,9 +319,13 @@ function backfillRosterForQuarterLocked_(quarterId) {
   var rowsTouched = 0;
   var auditNotes = [];
   var snapshotWarnings = [];
+  var noDateRows = [];
 
   targets.forEach(function (target) {
-    var isoDate = formatIsoDate_(normalizeDate_(target.row.SERVICE_DATE) || new Date());
+    // 獨立審查 A-29：沒有主日日期的行不可以用今日代替，略過並列出。
+    var serviceDate = normalizeDate_(target.row.SERVICE_DATE);
+    if (!serviceDate) { noDateRows.push(target.rowNo); return; }
+    var isoDate = formatIsoDate_(serviceDate);
     var derived = rosterDerivedValuesForDate_(isoDate);
     var touched = false;
     var snapshotTaken = false;
@@ -411,7 +415,10 @@ function backfillRosterForQuarterLocked_(quarterId) {
     }) + (readErrorDates.length > 0
       ? '\n⚠️ 有 ' + readErrorDates.length + ' 個主日（' + readErrorDates.slice(0, 5).join('、')
         + (readErrorDates.length > 5 ? '等' : '') + '）讀職事表時出錯，那幾個主日沒有補、職事表狀態亦沒有更改；請稍後再按一次。'
-      : ''),
+      : '')
+      + (noDateRows.length > 0
+        ? '\n⚠️ 有 ' + noDateRows.length + ' 行沒有主日日期，已略過。請通知管理員核對（BulletinWeeks 第 ' + noDateRows.slice(0, 5).join('、') + ' 行）。'
+        : ''),
     readErrorDates: readErrorDates
   };
 }
@@ -454,11 +461,11 @@ function countRosterStatuses_(rows) {
  */
 function describeRosterStatusCounts_(counts) {
   var c = counts || {};
-  var text = 'OK ' + (c.OK || 0) + '、PARTIAL ' + (c.PARTIAL || 0)
-    + '、NOT_FOUND ' + (c.NOT_FOUND || 0);
+  var text = '齊全 ' + (c.OK || 0) + ' 個主日、未齊 ' + (c.PARTIAL || 0)
+    + ' 個、職事表未有 ' + (c.NOT_FOUND || 0) + ' 個';
   // ⚠️ 「未算過」有 0 個時就不出——但只要有一個，一定要看得見。
   //    把它藏起來等於重蹈「空白當成 OK」那個覆轍。
-  if ((c.UNKNOWN || 0) > 0) text += '、未算過 ' + c.UNKNOWN;
+  if ((c.UNKNOWN || 0) > 0) text += '、未核對過 ' + c.UNKNOWN + ' 個';
   return text;
 }
 
@@ -599,11 +606,11 @@ function menuBackfillRoster_() {
     var defaultQuarter = resolution.ok ? resolution.quarterId : '';
     var resp = ui.prompt('補抓空白的事奉欄位',
       '⚠️ 不會覆寫你填過的任何一格。這一支只把「現在是空白」的事奉欄位，\n'
-        + '用職事表的資料補回去；有值的一律不動，所以隨時可以重試，按幾多次都一樣。\n\n'
+        + '用職事表的資料補回去；有值的一律不動，所以隨時可以重試，按多少次都一樣。\n\n'
         + '範圍：整個季度（不是單一主日）。\n'
         + '⚠️ 職事表全程唯讀，一格都不會寫進去。\n\n'
         + '（想看某一個主日最新的職事表內容而不寫入，請用填寫介面的\n'
-        + '　「重讀職事表（本主日，不覆寫）」。）\n\n'
+        + '　「重新讀取職事表」。）\n\n'
         + '要補哪一個季度？（直接按確定＝' + (defaultQuarter || '（未能決定）') + '）',
       ui.ButtonSet.OK_CANCEL);
     if (resp.getSelectedButton() !== ui.Button.OK) return;
@@ -646,7 +653,7 @@ function buildRosterBackfillReportLines_(result) {
   lines.push('');
   lines.push('【要知道的事】');
   lines.push('補抓只填空白格。人手填過的值一格都不會被覆寫，所以這個動作');
-  lines.push('隨時可以重試，跑幾多次都不會蓋走任何東西。');
+  lines.push('隨時可以重試，執行多少次都不會蓋走任何東西。');
   lines.push('職事表全程唯讀，一格都不會寫進去。');
   if (!result.rosterFound) {
     lines.push('');

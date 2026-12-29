@@ -549,6 +549,12 @@ function buildPreviewPage_(requestedIso, options) {
       model = buildBulletinModel_(resolved.isoDate);
     }
   } catch (err) {
+    // 獨立審查 A-31：畫面只講人話，原文記入 ErrorLog。
+    var rawMessage = (err && err.message) ? err.message : String(err);
+    appendErrorLog_({
+      source: ERROR_LOG_SOURCE.SERVER, functionName: 'buildPreviewPage_', errorCode: (err && err.code) || 'PREVIEW_FAILED',
+      message: '草稿預覽（' + resolved.isoDate + '）：' + rawMessage, detail: buildErrorDetail_(err)
+    });
     return {
       ok: false,
       isoDate: resolved.isoDate,
@@ -560,7 +566,7 @@ function buildPreviewPage_(requestedIso, options) {
         sections: [],
         footerLines: [],
         errorMessage: '組不出這一個主日的資料：'
-          + ((err && err.message) ? err.message : String(err))
+          + friendlyApiError_((err && err.code) || 'ERROR', rawMessage).message
       })
     };
   }

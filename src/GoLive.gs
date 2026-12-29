@@ -120,8 +120,10 @@ function buildGoLiveChecklist_() {
   var recentErrors = countRecentErrorLogRows_(7);
   items.push({
     label: '上線前：最近 7 日的錯誤',
-    status: recentErrors.count > 0 ? S.YELLOW : S.GREEN,
-    message: recentErrors.count > 0
+    status: recentErrors.unreadable || recentErrors.count > 0 ? S.YELLOW : S.GREEN,
+    message: recentErrors.unreadable
+      ? '核對不到（讀不到 ErrorLog）。⚠️ 「讀不到」不等於「沒有錯誤」。'
+      : recentErrors.count > 0
       ? ('⚠️ ErrorLog 最近 7 日有 ' + recentErrors.count + ' 筆錯誤，最新一筆：'
         + recentErrors.latestSummary + '　上線之前請逐筆看一次。')
       : '最近 7 日沒有錯誤紀錄。'
@@ -321,7 +323,7 @@ function countRecentErrorLogRows_(days) {
   try {
     rows = readSheet_(SHEETS.ERROR_LOG);
   } catch (err) {
-    return { count: 0, latestSummary: '（讀不到 ErrorLog）' };
+    return { count: 0, latestSummary: '（讀不到 ErrorLog）', unreadable: true };
   }
 
   var recent = rows.filter(function (r) {
@@ -677,10 +679,10 @@ function buildTestQuartersGoLiveItem_(state, S) {
 }
 
 /**
- * 用途：收集「時區一致」要用的三個時區：試算表、指令碼、Config `SYS_TIMEZONE`。唯讀。
+ * 用途：收集「時區一致」要用的時區：試算表、指令碼、Config `SYS_TIMEZONE`，以及職事表試算表。唯讀。
  * Args: （無）
  * Returns:
- *   {{spreadsheet:string, script:string, config:string}} 讀不到的是空字串。
+ *   {{spreadsheet:string, script:string, config:string, roster:?string}} 讀不到的是空字串；未設定職事表時 `roster` 是 `null`。
  * Raises:
  *   （無）
  */
@@ -703,7 +705,16 @@ function inspectTimezoneConsistency_() {
   } catch (err3) {
     config = '';
   }
-  return { spreadsheet: spreadsheet, script: script, config: config };
+  // 獨立審查 4-1：職事表的日期亦是用指令碼時區讀，所以職事表的時區都要一致。未設定職事表就不核對。
+  var roster = null;
+  if (String(getConfig_(CONFIG_KEYS.ROSTER_SPREADSHEET_ID, '') || '').trim()) {
+    try {
+      roster = readRosterTimeZone_();
+    } catch (err4) {
+      roster = '';
+    }
+  }
+  return { spreadsheet: spreadsheet, script: script, config: config, roster: roster };
 }
 
 /**
@@ -717,7 +728,8 @@ function inspectTimezoneConsistency_() {
  *   {{status:string, message:string}}
  */
 function buildTimezoneCheckItem_(state, S) {
-  var names = [['試算表', state.spreadsheet], ['指令碼', state.script], ['Config ' + CONFIG_KEYS.SYS_TIMEZONE, state.config]];
+  var names = [['試算表', state.spreadsheet], ['指令碼', state.script], ['Config ' + CONFIG_KEYS.SYS_TIMEZONE, state.config]]
+    .concat(state.roster === null || state.roster === undefined ? [] : [['職事表試算表', state.roster]]);
   var unreadable = names.filter(function (n) { return !n[1]; }).map(function (n) { return n[0]; });
   var summary = names.map(function (n) { return n[0] + '：' + (n[1] || '（讀不到）'); }).join('；');
   var known = names.filter(function (n) { return n[1]; }).map(function (n) { return n[1]; });
@@ -725,15 +737,15 @@ function buildTimezoneCheckItem_(state, S) {
   if (distinct.length > 1) {
     return {
       status: S.RED,
-      message: '⚠️ 三個時區不一致（' + summary + '）。由工作表讀出來的日期會用指令碼時區轉換，不一致的話主日日期可能跳一日，'
-        + '星期一自動流程亦可能選錯主日。請把三處改成同一個時區（試算表：檔案 ▸ 設定；指令碼：專案設定；Config：'
+      message: '⚠️ 時區不一致（' + summary + '）。由工作表讀出來的日期會用指令碼時區轉換，不一致的話主日日期可能跳一日，'
+        + '星期一自動流程亦可能選錯主日。請全部改成同一個時區（試算表：檔案 ▸ 設定；指令碼：專案設定；Config：'
         + CONFIG_KEYS.SYS_TIMEZONE + '）。'
     };
   }
   if (unreadable.length > 0) {
     return { status: S.YELLOW, message: '核對不到（' + summary + '）。⚠️ 「讀不到」不等於「一致」。' };
   }
-  return { status: S.GREEN, message: '三處一致：' + distinct[0] + '。' };
+  return { status: S.GREEN, message: '全部一致：' + distinct[0] + '。' };
 }
 
 /**

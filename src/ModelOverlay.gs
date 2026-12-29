@@ -84,15 +84,11 @@ function applyDutyPlanToRows_(rows, plan, targetDate) {
  * Returns:
  *   {Object[]} 這一個主日的 `DutyOverride` 行（草稿）。
  * Raises:
- *   Error `DutyOverride` 工作表讀不到而又有改格（與儲存相同）。
+ *   Error `DutyOverride` 工作表讀不到。
  */
 function draftDutyOverrideRows_(isoDate, edits) {
-  var rows;
-  try {
-    rows = readDutyOverrideRowsWithRowNo_(isoDate);
-  } catch (err) {
-    rows = [];
-  }
+  // 獨立審查 A-22：讀不到就拋錯。以前當作沒有覆寫，草稿 Word 會靜靜印回職事表的名字。
+  var rows = readDutyOverrideRowsWithRowNo_(isoDate);
   if (!Array.isArray(edits) || edits.length === 0) return rows;
   return applyDutyPlanToRows_(rows, planDutyEditsFromPayload_(isoDate, edits), normalizeDate_(isoDate));
 }

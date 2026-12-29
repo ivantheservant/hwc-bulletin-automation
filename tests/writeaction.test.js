@@ -2078,6 +2078,12 @@ test('G17-5 分類：讀取類每一個都是 read、三個例外各有自己的
     assert.strictEqual(ui.ctx.describeCallTimeout(name, 120).text, expectedReadTimeout(name), name);
   });
   assert.strictEqual(ui.ctx.serverCallKind('apiDownloadBulletinDocx'), 'download');
+  // 獨立審查 A-32：開頁可能會建立新季度、背景匯入會寫入，逾時不可以講「這是讀取資料」。
+  ['apiBootstrap', 'apiAutoImportWeek'].forEach(function (name) {
+    const t = ui.ctx.describeCallTimeout(name, 120);
+    assert.strictEqual(t.showAsIs, true, name);
+    assert.strictEqual(t.text.indexOf('這是讀取資料'), -1, name + '：' + t.text);
+  });
   assert.strictEqual(ui.ctx.serverCallKind('apiSavePublishPrefs'), 'quiet');
   assert.strictEqual(ui.ctx.serverCallKind('apiLogClientError'), 'quiet');
   Object.keys(JSON.parse(JSON.stringify(ui.ctx.WRITE_ACTION_RECOVERY))).forEach(function (name) {

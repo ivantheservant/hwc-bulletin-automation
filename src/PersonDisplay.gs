@@ -132,12 +132,20 @@ function resolvePersonDisplay_(personId, nameSnapshot, options) {
   var honorific = String(row.HONORIFIC || '').trim();
   if (!honorific) return baseName;
   if (!opts.withHonorific && !isTitleHonorific_(honorific)) return baseName;
-  // 2026-11-02（舊週報核對）：職事表的姓名快照本身已經帶尊稱（例如「黃余麗貞師母」）
-  // 就不再加一次，否則會印出「黃余麗貞師母師母」。
-  if (baseName.length > honorific.length
-    && baseName.slice(baseName.length - honorific.length) === honorific) return baseName;
+  return appendHonorificOnce_(baseName, honorific);
+}
 
-  return baseName + honorific;
+/**
+ * 用途：在姓名後面加尊稱；姓名本身已經帶同一個尊稱（例如「某某師母」）就不再加一次。純函式。
+ *   職事表的名字與人手覆寫的名字共用（獨立審查 A-30）。
+ * Args:
+ *   name {string}　honorific {string}
+ * Returns:
+ *   {string}
+ */
+function appendHonorificOnce_(name, honorific) {
+  if (name.length > honorific.length && name.slice(name.length - honorific.length) === honorific) return name;
+  return name + honorific;
 }
 
 /**
@@ -228,7 +236,7 @@ function resolveOverrideDisplay_(overrideName, options) {
   if (!honorific) return name;
   if (!opts.withHonorific && !isTitleHonorific_(honorific)) return name;
 
-  return name + honorific;
+  return appendHonorificOnce_(name, honorific);
 }
 
 /**

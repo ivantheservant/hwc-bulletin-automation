@@ -49,7 +49,8 @@ function makeProps() {
         return {
           getProperty: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
           setProperty: function (k, v) { store[k] = String(v); },
-          deleteProperty: function (k) { delete store[k]; }
+          deleteProperty: function (k) { delete store[k]; },
+          getProperties: function () { return Object.assign({}, store); }
         };
       }
     }
@@ -385,9 +386,9 @@ test('detectWeeklyFlowMissing_：邊界——SEND_WEEKDAY 是 SUNDAY／不合法
   const sb = makeDigestEnv({}).sandbox;
   const base = { todayIso: '2027-11-10', targetIso: WEEK_TARGET, sendWeekday: 'SUNDAY', sendLogRows: [], auditRows: [] };
   const sunday = plain(sb.detectWeeklyFlowMissing_(base));
-  assert.strictEqual(sunday.sendIso, '2027-11-07', '星期日當寄送日＝上一個星期日');
-  assert.strictEqual(sunday.checked, true);
-  assert.strictEqual(sunday.missing, true);
+  // 獨立審查 A-17：星期日寄的就是當日那一期，主日之前沒有「應寄未寄」可言。
+  assert.strictEqual(sunday.checked, false);
+  assert.strictEqual(sunday.missing, false, '主日之前不可以誤報');
 
   const badDay = plain(sb.detectWeeklyFlowMissing_(Object.assign({}, base, { sendWeekday: '亂寫' })));
   assert.strictEqual(badDay.checked, false);

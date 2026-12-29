@@ -321,7 +321,16 @@ function weeklyTriggerTargetSunday_(options) {
     return { ok: false, todayIso: todayIso, isoDate: '', alreadySent: false,
       reason: '今日日期不是合法的 yyyy-MM-dd：' + JSON.stringify(todayIso) };
   }
-  var sent = opts.sentIsoList || readSentBulletinSundays_();
+  var sent = opts.sentIsoList;
+  if (!sent) {
+    try {
+      sent = readSentBulletinSundays_({ strict: true });
+    } catch (sendLogErr) {
+      return { ok: false, todayIso: todayIso, isoDate: '', alreadySent: false,
+        reason: '讀不到 SendLog，不知道 ' + sunday + ' 這一期有沒有寄過，為免重寄：'
+          + ((sendLogErr && sendLogErr.message) ? sendLogErr.message : String(sendLogErr)) };
+    }
+  }
   return { ok: true, todayIso: todayIso, isoDate: sunday, alreadySent: sent.indexOf(sunday) !== -1, reason: '' };
 }
 
@@ -414,8 +423,7 @@ function resolveScriptAppWeekDay_(weekdayName) {
  *   Error 如果 Config 的 `SEND_WEEKDAY` 不是合法的星期幾。
  */
 function installWeeklySendTrigger_() {
-  var removedCount = removeAllSendTriggers_();
-
+  // 獨立審查 A-15：先核對全部設定，最後才移除舊觸發器——設定寫錯時，原有的觸發器一個都不可以少。
   var weekdayName = getConfig_(CONFIG_KEYS.SEND_WEEKDAY, 'MONDAY');
   var hour = normalizeInt_(getConfig_(CONFIG_KEYS.SEND_HOUR, '6'));
   var minuteRaw = null;
@@ -427,6 +435,11 @@ function installWeeklySendTrigger_() {
   var minuteValid = minuteRaw !== null && isFinite(minuteRaw) && minuteRaw >= 0 && minuteRaw <= 59;
   var minute = minuteValid ? minuteRaw : 0;
   var weekDayEnum = resolveScriptAppWeekDay_(weekdayName);
+  if (hour === null || !(hour >= 0 && hour <= 23)) {
+    throw new Error('Config 的 SEND_HOUR 不是 0 至 23 的整數，沒有改動任何觸發器。');
+  }
+  var sync = parseContentAutoSyncMinutes_(getConfig_(CONFIG_KEYS.CONTENT_AUTO_SYNC_MINUTES, '30'));
+  var removedCount = removeAllSendTriggers_();
 
   ScriptApp.newTrigger('weeklyBulletinSendTrigger_')
     .timeBased()
@@ -447,7 +460,6 @@ function installWeeklySendTrigger_() {
 
   // 2026-10-30：內容表有改動就每 N 分鐘自動匯入（src/ContentAutoSync.gs）。0＝不安裝；不是允許的值也不安裝，
   //    並在結果講明（不可以靜靜當作關掉）。
-  var sync = parseContentAutoSyncMinutes_(getConfig_(CONFIG_KEYS.CONTENT_AUTO_SYNC_MINUTES, '30'));
   if (sync.minutes > 0) {
     var syncBuilder = ScriptApp.newTrigger('contentAutoSyncTrigger_').timeBased();
     if (sync.minutes === 60) syncBuilder.everyHours(1); else syncBuilder.everyMinutes(sync.minutes);

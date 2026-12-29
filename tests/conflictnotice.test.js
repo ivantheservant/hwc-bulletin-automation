@@ -232,6 +232,19 @@ test('同一個衝突第二次 → 不寄（指紋已經記錄過），reason=AL
   assert.strictEqual(second.conflictCount, 1, '衝突仍然存在，只是不再重複通知');
 });
 
+test('A-14 真的寄（DRY_RUN=FALSE）而全部寄不出 → sent:false、不記「已通知」、ErrorLog 有一筆；修好之後再寄', function () {
+  const env = makeEnv({ rosterChairName: '王美美', overrideRosterValue: '陳大文', config: { DRY_RUN: 'FALSE' } });
+  const send = env.mailApp.sendEmail;
+  env.mailApp.sendEmail = function () { throw new Error('郵件服務暫時不可用'); };
+  const failed = env.sandbox.sendConflictNoticeIfNeeded_(ISO_DATE);
+  assert.strictEqual(failed.sent, false);
+  assert.strictEqual(failed.reason, 'NOT_SENT');
+  assert.strictEqual(env.sandbox.readSheet_('ConflictNoticeLog').length, 0);
+  assert.ok(env.sandbox.readSheet_('ErrorLog').some(function (r) { return r.ERROR_CODE === 'CONFLICT_NOTICE_NOT_SENT'; }));
+  env.mailApp.sendEmail = send;
+  assert.strictEqual(env.sandbox.sendConflictNoticeIfNeeded_(ISO_DATE).sent, true, '下一次要再寄');
+});
+
 test('職事表再改一次（指紋變了）→ 再寄一次', function () {
   // 用「上一次已經通知過 王美美 這個值」的狀態開場，但職事表現在是 假丙。
   const previousFingerprint = [ISO_DATE, 'CHAIR', '1', '王美美'].join('#');

@@ -228,13 +228,14 @@ function selfCheckConfigItems_() {
  * Args:
  *   serviceDates {{isoDate:string}[]} `listQuarterServiceDates_()` 的輸出。
  * Returns:
- *   {{perDate:{isoDate:string, count:number, line:string}[], totalMissing:number}}
+ *   {{perDate:{isoDate:string, count:number, line:string}[], totalMissing:number, failedDates:string[]}}
  *     `perDate` 只含「有待填」的主日，依 `serviceDates` 原本次序；
  *     `line` 括號內最多列 3 個欄位中文名，超過 3 個加「等」。
  */
 function selfCheckMissingSummaryByDate_(serviceDates) {
   var perDate = [];
   var totalMissing = 0;
+  var failedDates = [];
 
   (serviceDates || []).forEach(function (sd) {
     try {
@@ -250,12 +251,12 @@ function selfCheckMissingSummaryByDate_(serviceDates) {
         line: sd.isoDate + '　' + missing.length + ' 項待填（' + topLabels.join('、') + suffix + '）'
       });
     } catch (perDateErr) {
-      // 單一主日算不出來不應該讓整個自我檢測失敗，忽略即可——
-      // 那個主日本身的問題會在其他檢測項目或演練報告裡看得到。
+      // 單一主日算不出來不應該讓整個自我檢測失敗；但一定要講出來（獨立審查 A-26：以前靜靜略過，全部算不出時報「0 項」）。
+      failedDates.push(sd.isoDate);
     }
   });
 
-  return { perDate: perDate, totalMissing: totalMissing };
+  return { perDate: perDate, totalMissing: totalMissing, failedDates: failedDates };
 }
 
 /**
@@ -343,8 +344,11 @@ function selfCheckDataItems_(quarterResolution) {
       var missingSummary = selfCheckMissingSummaryByDate_(serviceDates);
       items.push(selfCheckItem_(
         '本季（' + currentQuarterId + '）待填欄位總數',
-        missingSummary.totalMissing === 0 ? S.GREEN : S.YELLOW,
+        missingSummary.totalMissing === 0 && missingSummary.failedDates.length === 0 ? S.GREEN : S.YELLOW,
         missingSummary.totalMissing + ' 項（共 ' + serviceDates.length + ' 個主日）。'
+          + (missingSummary.failedDates.length > 0
+            ? '⚠️ 另有 ' + missingSummary.failedDates.length + ' 個主日無法計算（' + missingSummary.failedDates.slice(0, 5).join('、')
+              + (missingSummary.failedDates.length > 5 ? '等' : '') + '）。' : '')
           // 主日清單不是來自職事表就一定要講明，否則「共 N 個主日」看起來
           // 像職事表已經有這一季。見 src/ServiceDates.gs。
           + (serviceDateSourceNote_(quarterDates) ? ('　' + serviceDateSourceNote_(quarterDates)) : ''),
@@ -605,7 +609,7 @@ function selfCheckPublishItems_(quarterResolution) {
     driveProbe.ok
       ? '可用。'
       : '尚未啟用或無法呼叫：' + driveProbe.message
-        + '　請在 Apps Script 編輯器的「服務」加入 Drive API（版本 v2）。'
+        + '　請在 Apps Script 編輯器的「服務」加入 Drive API（版本 v3）。'
   ));
 
   // ---- 三個資料夾 Config 是否已填 ----

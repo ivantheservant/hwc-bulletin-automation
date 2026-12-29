@@ -646,7 +646,7 @@ function assembleBulletinModel_(input) {
     model.warnings.push({
       code: 'CHOIR_NOT_IN_ROSTER',
       message: '職事表沒有把這一個主日設為詩班獻詩，但已填了詩班曲名「' + choirTitleNow + '」（照樣會印）。'
-        + '如果這一週真的有詩班獻詩，請在職事表「開季前準備 ▸ 詩班獻詩」勾選；不是的話，請清走詩班曲名。'
+        + '如果這一週真的有詩班獻詩，請在職事表「開季前準備 ▸ 詩班獻詩」勾選；不是的話，請清除詩班曲名。'
     });
   }
 

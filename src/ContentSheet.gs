@@ -449,7 +449,7 @@ function contentSheetAttendanceDateOptions_(serviceDates) {
 function buildContentSheetTabNote_(tabDef, owners, deadlineNote) {
   var owner = (owners || {})[tabDef.tabName];
   var parts = [];
-  parts.push('負責：' + (owner || '（未指定，請在 Config 補上 CONTENT_SHEET_OWNERS）'));
+  parts.push('負責：' + (owner || '（未指定）'));
   if (deadlineNote) parts.push(deadlineNote);
   parts.push(tabDef.note);
   return parts.join('　｜　');
@@ -532,7 +532,7 @@ function buildContentSheetInstructionLines_(input) {
   lines.push('【四條規則，請務必遵守】');
   lines.push('　1. 請勿刪除任何一行。不需要的一行，請將「有效」改為 FALSE，');
   lines.push('　   不要整行刪去——刪去之後，系統無法對照之前匯入過的內容。「有效」留空＝TRUE。');
-  lines.push('　2. 請勿修改第 1、2 行。第 1 行是中文標題，第 2 行是系統使用的機器鍵；');
+  lines.push('　2. 請勿修改第 1、2 行。第 1 行是中文標題，第 2 行是系統使用的代號；');
   lines.push('　   任何一格被改動，整份內容表都會無法匯入。資料請由第 3 行開始填寫。');
   lines.push('　3. 日期只可以用下拉選單選擇。手動輸入的日期系統無法辨識，會被拒絕。');
   lines.push('　4. 請勿插入、刪除或移動欄。系統按欄位位置讀，欄的位置一變，整份內容表都會無法匯入。');
@@ -590,7 +590,7 @@ function buildContentSheetInstructionLines_(input) {
   }
 
   lines.push('【如有疑問，請聯絡】');
-  lines.push('　' + (input.adminContact || '（未設定，請在週報系統 Config 填寫 CONTENT_SHEET_ADMIN_CONTACT）'));
+  lines.push('　' + (input.adminContact || '把這個檔案分享給你的同工'));
 
   return lines;
 }
@@ -837,13 +837,36 @@ function updateContentSheetField_(quarterId, fieldKey, value) {
   var values = sheet.getRange(CONTENT_SHEET_FIRST_DATA_ROW_, quarterCol,
     lastRow - CONTENT_SHEET_HEADER_ROWS_, 1).getValues();
 
-  for (var i = values.length - 1; i >= 0; i--) {
-    if (String(values[i][0] || '').trim() === target) {
-      sheet.getRange(CONTENT_SHEET_FIRST_DATA_ROW_ + i, targetCol).setValue(value);
-      return true;
-    }
+  var activeValues = sheet.getRange(CONTENT_SHEET_FIRST_DATA_ROW_, def.keys.indexOf('ACTIVE') + 1,
+    lastRow - CONTENT_SHEET_HEADER_ROWS_, 1).getValues();
+
+  // 獨立審查 C-11：與 pickContentSheetRow_() 同一個定義——有效的優先，沒有有效的才用最後一行。
+  var lastAny = -1;
+  var lastActive = -1;
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][0] || '').trim() !== target) continue;
+    lastAny = i;
+    if (normalizeBoolean_(activeValues[i][0]) === true) lastActive = i;
   }
-  return false;
+  var pick = lastActive !== -1 ? lastActive : lastAny;
+  if (pick === -1) return false;
+  sheet.getRange(CONTENT_SHEET_FIRST_DATA_ROW_ + pick, targetCol).setValue(value);
+  return true;
+}
+
+/**
+ * 用途：同一季有多過一行時，選哪一行：有效的優先（多過一行就最後一行），沒有有效的才用最後一行。純函式。
+ * Args:
+ *   rows {Object[]} `ContentSheets` 的資料行　quarterId {string}
+ * Returns:
+ *   {?Object}
+ */
+function pickContentSheetRow_(rows, quarterId) {
+  var target = String(quarterId || '').trim();
+  if (!target) return null;
+  var matches = (rows || []).filter(function (r) { return String(r.QUARTER_ID || '').trim() === target; });
+  var active = matches.filter(function (r) { return r.ACTIVE === true; });
+  return active[active.length - 1] || matches[matches.length - 1] || null;
 }
 
 // =====================================================================
@@ -896,7 +919,7 @@ function buildContentSheetInviteHtml_(input) {
   parts.push('<p style="color:#8c231c;font-weight:bold;margin-top:1.2em;">'
     + '⚠️ 務請注意：請勿刪除任何一行（不需要的一行請將「有效」改為 FALSE）；'
     + '「崇拜程序」「崇拜人數」每個日期已經預先開好一行，請直接填那一行，不可以插入行；'
-    + '請勿修改首兩行（第 1 行中文標題、第 2 行機器鍵）；請勿插入、刪除或移動欄。'
+    + '請勿修改首兩行（第 1 行中文標題、第 2 行系統代號）；請勿插入、刪除或移動欄。'
     + '日期請用下拉選單選擇，手動輸入的系統無法辨識。</p>');
 
   parts.push('<p style="color:#666;font-size:13px;">詳細說明載於內容表第一張分頁「'

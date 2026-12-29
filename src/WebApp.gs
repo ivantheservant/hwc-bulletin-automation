@@ -43,6 +43,30 @@
  *   {HtmlOutput}
  */
 function doGet(e) {
+  try {
+    return renderWebAppRequest_(e);
+  } catch (err) {
+    // 獨立審查 A-31：以前沒有接住，使用者只看到 Google 的英文錯誤頁，ErrorLog 亦沒有記錄。
+    var message = enrichAuthError_(err);
+    appendErrorLog_({
+      source: ERROR_LOG_SOURCE.SERVER, functionName: 'doGet', errorCode: (err && err.code) || 'ERROR',
+      message: message, detail: buildErrorDetail_(err)
+    });
+    return HtmlService.createHtmlOutput(renderWebAppMessagePage_(
+      '頁面暫時未能開啟', [friendlyApiError_((err && err.code) || 'ERROR', message).message]));
+  }
+}
+
+/**
+ * 用途：`doGet()` 的實作：分辨預覽頁與填寫介面、核對開關和權限、渲染樣板。
+ * Args:
+ *   e {Object} `doGet` 的事件物件。
+ * Returns:
+ *   {HtmlOutput}
+ * Raises:
+ *   Error 讀 Config 或渲染失敗時原樣拋出（`doGet()` 接住）。
+ */
+function renderWebAppRequest_(e) {
   // ⚠️ 預覽頁要**排在總開關與填寫介面權限之前**判斷（R-033）：
   //    它是另一個功能、另一套授權（完全唯讀，預設網域內任何人都開得到）。
   //    排在後面的話，`WEBAPP_ENABLED=FALSE` 或者不在名單內的人就連唯讀的
@@ -54,7 +78,7 @@ function doGet(e) {
   if (!isWebAppEnabled_()) {
     return HtmlService.createHtmlOutput(renderWebAppMessagePage_(
       '填寫介面目前已關閉',
-      ['管理者已經在 Config 把 WEBAPP_ENABLED 設為 FALSE。', '要重新啟用，請在 Config 把 WEBAPP_ENABLED 改回 TRUE。']
+      ['管理員暫時關閉了填寫介面。', '如果需要使用，請聯絡管理員。', '（管理員：Config 的 WEBAPP_ENABLED 改為 TRUE 就會重新開放。）']
     ));
   }
   if (!isCallerAuthorized_()) {
@@ -675,7 +699,7 @@ function contentImportForWebApp_(isoDate, apply) {
       conflicts: conflicts.length, releases: releases.length,
       noChangeMessage: buildContentImportNoChangeMessage_(conflicts)
     },
-    lines: buildContentImportDialogLines_(result, { dryRun: dryRun, applied: Boolean(apply) })
+    lines: buildContentImportDialogLines_(result, { dryRun: dryRun, applied: Boolean(apply), web: true })
   };
 }
 

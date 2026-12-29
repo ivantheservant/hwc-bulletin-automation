@@ -572,6 +572,9 @@
     apiDownloadBulletinDocx: 'download',
     // 2026-10-28：「開啟預覽」「預覽這個版本」產生 Word 存雲端硬碟（原地更新同一個檔案），再開新分頁。
     apiOpenWordPreview: 'wordpreview',
+    // 獨立審查 A-32：開頁可能會建立新一季的週報；背景匯入會寫入週報。逾時都不可以講「這是讀取資料」。
+    apiBootstrap: 'bootstrap',
+    apiAutoImportWeek: 'autoimport',
     apiSavePublishPrefs: 'quiet',
     apiLogClientError: 'quiet',
     // AI 助手第一階段：建立交收資料夾、更新「週報現況」。不改動週報，再按一次無害。
@@ -587,7 +590,7 @@
    * Args:
    *   fnName {string} 伺服器函式名稱。
    * Returns:
-   *   {string} 'write'（WRITE_ACTION_RECOVERY 內）、'download'、'quiet'
+   *   {string} 'write'（WRITE_ACTION_RECOVERY 內）、'download'、'wordpreview'、'bootstrap'、'autoimport'、'quiet'
    *     （NOT_READ_ONLY_OUTSIDE_RECOVERY 內），其餘是 'read'。
    * Raises:
    *   （無）
@@ -631,6 +634,17 @@
           + '這是讀取資料，沒有改動週報內容；請稍後重新載入頁面再試。',
         showAsIs: true
       };
+    }
+    if (kind === 'bootstrap') {
+      return {
+        text: '伺服器在 ' + seconds + ' 秒內沒有回應，頁面未能載入。已填寫的內容沒有改動；'
+          + '伺服器可能仍在建立新一季的週報，請過一兩分鐘再重新載入頁面。',
+        showAsIs: true
+      };
+    }
+    // 背景匯入：其餘一句（伺服器可能仍在匯入）由 startBackgroundImport() 接着講。
+    if (kind === 'autoimport') {
+      return { text: '伺服器在 ' + seconds + ' 秒內沒有回應。', showAsIs: true };
     }
     if (kind === 'wordpreview') {
       return {
@@ -3206,9 +3220,24 @@
         busyText: '載入中…（第 1 步，共 2 步：讀取週報與職事表）',
         onError: function (message, err, technical) {
           setLoaded(false);
-          showMessage('error', notice ? notice + RELOAD_AFTER_NO_RESPONSE_FAILED : message, notice ? '' : technical);
+          showMessage('error', notice ? notice + RELOAD_AFTER_NO_RESPONSE_FAILED : message + keepPreviousWeekSelected(isoDate), notice ? '' : technical);
         }
       });
+  }
+
+  /**
+   * 用途：轉主日時載入失敗：畫面仍然是上一個主日的內容，下拉亦要轉回那一個主日。
+   *   以前下拉顯示新的主日，而〔執行〕（發佈、寄出）、下載 Word、還原版本等仍然對上一個主日做，會做錯主日
+   *   （獨立審查 4-1，2026-12-30 核對成立）。
+   * Args:
+   *   isoDate {string} 載入失敗的主日。
+   * Returns:
+   *   {string} 加在錯誤訊息後面的一句；不是轉主日就是空字串。
+   */
+  function keepPreviousWeekSelected(isoDate) {
+    if (!state.isoDate || state.isoDate === isoDate) return '';
+    syncSelectorsTo(state.isoDate);
+    return '　畫面仍然是 ' + state.isoDate + ' 的內容；要看 ' + isoDate + '，請再選一次。';
   }
 
   /** 第二批測試修正 G27：沒有回應之後自動重新載入亦失敗時，在原本那一句後面加的一句。 */
@@ -3329,7 +3358,7 @@
    *   {void}
    */
   function onWeekLoaded(isoDate, resp) {
-    if (!resp.ok) { setLoaded(false); showMessage('error', resp.error.message); return; }
+    if (!resp.ok) { setLoaded(false); showMessage('error', resp.error.message + keepPreviousWeekSelected(isoDate)); return; }
     var data = resp.data;
 
     state.isoDate = isoDate;
@@ -4882,7 +4911,7 @@
             + (runResp.data.contentSource === 'OWN' ? '家事報告等請在內容表那四張分頁的「主日」選 ' + runResp.data.isoDate + ' 填寫。' : '')
             + (runResp.data.contentSheetNote ? '　' + runResp.data.contentSheetNote : ''));
           callServer('apiListWeeks', [state.showArchived], function (listResp) {
-            if (!listResp.ok) { showMessage('error', listResp.error.message); return; }
+            if (!listResp.ok) { showMessage('warning', '已建立特別崇拜（' + runResp.data.isoDate + '），但主日清單未能更新：' + listResp.error.message + '　請重新載入頁面，不用再建立一次。'); return; }
             populateWeekSelectors(listResp.data, runResp.data.isoDate);
             loadWeek(runResp.data.isoDate, { keepMessage: true });
           }, { busyText: '載入中…' });
@@ -4922,7 +4951,7 @@
             + '要恢復的話，按「建立特別崇拜…」，選同一日再建立。'
             + (runResp.data.contentSheetNote ? '　' + runResp.data.contentSheetNote : ''));
           callServer('apiListWeeks', [state.showArchived], function (listResp) {
-            if (!listResp.ok) { showMessage('error', listResp.error.message); return; }
+            if (!listResp.ok) { showMessage('warning', '已取消特別崇拜（' + runResp.data.isoDate + '），但主日清單未能更新：' + listResp.error.message + '　請重新載入頁面，不用再取消一次。'); return; }
             populateWeekSelectors(listResp.data, target);
             loadWeek(target, { keepMessage: true });
           }, { busyText: '載入中…' });
@@ -5180,7 +5209,7 @@
 
   /** 只可以看的用戶仍然可以用的控制項（換季度、換主日、看預覽、下載 Word、看版本差異）。 */
   var VIEW_ONLY_ALLOWED_CONTROL_IDS = ['quarterSelect', 'showArchivedCheck', 'weekSelect', 'prevWeekBtn', 'nextWeekBtn',
-    'previewLink', 'copyPreviewLinkBtn', 'snapshotSelect', 'snapshotDiffBtn', 'downloadWordBtn'];
+    'previewLink', 'copyPreviewLinkBtn', 'snapshotSelect', 'snapshotDiffBtn', 'snapshotPreviewLink', 'downloadWordBtn'];
 
   /**
    * 用途：這一位用戶是不是只可以看（伺服器在 #app 的 data-view-only 寫好）。

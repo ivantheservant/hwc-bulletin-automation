@@ -984,16 +984,18 @@ function planContentListSort_(rows) {
     if ((r.__typeIssues || []).indexOf('SERVICE_DATE') !== -1) return '';
     return String(r.SERVICE_DATE || '').trim();
   }
-  list.sort(function (a, b) {
-    var da = dateKey(a);
-    var db = dateKey(b);
-    if (da !== db) {
-      if (da === '') return 1;
-      if (db === '') return -1;
-      return da < db ? -1 : 1;
-    }
-    return compareContentRowsBySeq_(a, b);
+  var byDate = {};
+  list.forEach(function (r) {
+    var d = dateKey(r);
+    if (!byDate[d]) byDate[d] = [];
+    byDate[d].push(r);
   });
+  // 日期空白的排最後；同一日之內與匯入用同一個次序（sortContentRowsOfDate_()）。
+  list = Object.keys(byDate).sort(function (a, b) {
+    if (a === '') return 1;
+    if (b === '') return -1;
+    return a < b ? -1 : 1;
+  }).reduce(function (out, d) { return out.concat(sortContentRowsOfDate_(byDate[d])); }, []);
   var order = list.map(function (r) { return r.__rowNo; });
   var sorted = order.every(function (rowNo, i) { return i === 0 || rowNo > order[i - 1]; });
   return { order: order, sorted: sorted };

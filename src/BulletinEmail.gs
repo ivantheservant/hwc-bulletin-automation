@@ -95,7 +95,7 @@ function renderBulletinAttachment_(model, options) {
  *   {string}
  */
 function attachmentReasonText_(reason) {
-  if (reason === 'NO_TEMPLATE') return '尚未設定 Word 範本，請在 Config 填入範本檔案 ID';
+  if (reason === 'NO_TEMPLATE') return '尚未設定 Word 範本，請通知管理員';
   if (reason === 'RENDER_FAILED') return '產生 Word 附件時出錯';
   // 第七輪之前的代碼，舊的 SendLog 記錄仍然可能有，保留翻譯。
   if (reason === 'NOT_IMPLEMENTED') return '範本渲染功能尚未實作';

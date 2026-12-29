@@ -958,6 +958,45 @@ function replaceSimplePlaceholders_(xml, values, mode) {
 // =====================================================================
 
 /**
+ * 用途：找出一段文字在字串內每一次出現的位置。純函式。
+ * Args:
+ *   text {string}　needle {string}
+ * Returns:
+ *   {number[]}
+ */
+function allIndexesOf_(text, needle) {
+  var out = [];
+  for (var at = text.indexOf(needle); needle && at !== -1; at = text.indexOf(needle, at + needle.length)) out.push(at);
+  return out;
+}
+
+/** 同一個清單標記最多處理多少個副本（防止意外的無限迴圈；正常範本只有一至兩個）。 */
+var MAX_MARKER_COPIES_ = 20;
+
+/**
+ * 用途：重複叫一支「只處理第一個標記」的展開函式，直到文件內再沒有那個標記。純函式。
+ *
+ *   獨立審查 A-12：Word 的文字方塊在 XML 內有兩份（`mc:Choice` 與 `mc:Fallback`）。以前只展開第一份，
+ *   第二份的標記會原樣留下，用 Fallback 那一份的軟件（舊版 Word、部分手機、PDF 轉換）就會印出標記。
+ * Args:
+ *   xml {string}
+ *   expandOnce {function(string):Object} 回 `{xml, found, …}`；沒有標記時 `xml` 原樣不變。
+ * Returns:
+ *   {Object} 第一次展開的結果（數目只算一份），`xml` 是全部副本展開之後的。
+ */
+function expandAllMarkerCopies_(xml, expandOnce) {
+  var current = String(xml || '');
+  var first = null;
+  for (var i = 0; i < MAX_MARKER_COPIES_; i++) {
+    var step = expandOnce(current);
+    if (!first || (!first.found && step.found)) first = step;
+    if (step.xml === current) break;
+    current = step.xml;
+  }
+  return Object.assign({}, first, { xml: current });
+}
+
+/**
  * 用途：把一筆資料套進一個列範本——移除 `{{#EACH:...}}` 標記本身，
  *   並把 `{{PREFIX.FIELD}}` 換成該筆資料的欄位值。
  *
@@ -1014,6 +1053,17 @@ function renderRowTemplate_(templateXml, row, prefixes, markers) {
  *     代表範本內根本沒有這個列範本（不是錯誤——範本可以不用某個清單）。
  */
 function expandEachRows_(xml, listName, rows) {
+  return expandAllMarkerCopies_(xml, function (current) { return expandEachRowsOnce_(current, listName, rows); });
+}
+
+/**
+ * 用途：`expandEachRows_()` 的一次：只處理文件內第一個範本（`expandAllMarkerCopies_()` 會重複叫到沒有為止）。
+ * Args:
+ *   與 `expandEachRows_()` 相同。
+ * Returns:
+ *   {Object} 與 `expandEachRows_()` 相同。
+ */
+function expandEachRowsOnce_(xml, listName, rows) {
   var source = String(xml || '');
   var marker = '{{#EACH:' + listName + '}}';
   var markerIndex = source.indexOf(marker);
@@ -1023,7 +1073,9 @@ function expandEachRows_(xml, listName, rows) {
   var templateRange = innermostRangeContaining_(trRanges, markerIndex);
   if (!templateRange) {
     // 標記不在任何 <w:tr> 內：把標記本身移走，不要留在成品上。
-    return { xml: source.split(marker).join(''), expandedRows: 0, found: false };
+    return {
+      xml: source.slice(0, markerIndex) + source.slice(markerIndex + marker.length), expandedRows: 0, found: false
+    };
   }
 
   var templateXml = source.slice(templateRange.start, templateRange.end);
@@ -1111,6 +1163,17 @@ function clearParagraphTextKeepingStructure_(paragraphXml) {
  *     代表範本內根本沒有這個段落範本。
  */
 function expandEachParagraphs_(xml, listName, rows) {
+  return expandAllMarkerCopies_(xml, function (current) { return expandEachParagraphsOnce_(current, listName, rows); });
+}
+
+/**
+ * 用途：`expandEachParagraphs_()` 的一次：只處理文件內第一個範本（`expandAllMarkerCopies_()` 會重複叫到沒有為止）。
+ * Args:
+ *   與 `expandEachParagraphs_()` 相同。
+ * Returns:
+ *   {Object} 與 `expandEachParagraphs_()` 相同。
+ */
+function expandEachParagraphsOnce_(xml, listName, rows) {
   var source = String(xml || '');
   var marker = '{{#EACHP:' + listName + '}}';
   var markerIndex = source.indexOf(marker);
@@ -1121,7 +1184,9 @@ function expandEachParagraphs_(xml, listName, rows) {
   if (!templateRange) {
     // 標記不在任何 <w:p> 內（理論上不會發生——XML 的文字節點一定在某個
     // 段落裡）：把標記本身移走，不要留在成品上。
-    return { xml: source.split(marker).join(''), expandedRows: 0, found: false };
+    return {
+      xml: source.slice(0, markerIndex) + source.slice(markerIndex + marker.length), expandedRows: 0, found: false
+    };
   }
 
   var templateXml = source.slice(templateRange.start, templateRange.end);
@@ -1176,6 +1241,17 @@ function expandEachParagraphs_(xml, listName, rows) {
  *     （全部資料都用那一個範本），不拋錯——範本可能真的只有一種列。
  */
 function expandInterleavedRows_(xml, listName, rows, fullWidthFlag) {
+  return expandAllMarkerCopies_(xml, function (current) { return expandInterleavedRowsOnce_(current, listName, rows, fullWidthFlag); });
+}
+
+/**
+ * 用途：`expandInterleavedRows_()` 的一次：只處理文件內第一個範本（`expandAllMarkerCopies_()` 會重複叫到沒有為止）。
+ * Args:
+ *   與 `expandInterleavedRows_()` 相同。
+ * Returns:
+ *   {Object} 與 `expandInterleavedRows_()` 相同。
+ */
+function expandInterleavedRowsOnce_(xml, listName, rows, fullWidthFlag) {
   var source = String(xml || '');
   var normalMarker = '{{#EACH:' + listName + '}}';
   var fullWidthMarker = '{{#EACH:' + listName + '_FW}}';
@@ -1430,25 +1506,26 @@ function applyOptionalLabelledCellRows_(xml, values, rowGroups) {
   groups.forEach(function (keys) {
     (keys || []).forEach(function (key) {
       var placeholder = '{{' + key + '}}';
-      var at = source.indexOf(placeholder);
-      if (at === -1) return; // 這個範本沒有這一格，略過
-      var owningTc = innermostRangeContaining_(tcRanges, at);
-      if (!owningTc) return; // 佔位符不在表格內：不屬於本函式處理的形態
-      var owningTr = innermostRangeContaining_(trRanges, at);
-      if (!owningTr) return;
-      var rowKey = String(owningTr.start);
-      if (!cellsByRow[rowKey]) {
-        cellsByRow[rowKey] = { tr: owningTr, tbl: innermostRangeContaining_(tblRanges, at), cells: [] };
-        rowOrder.push(rowKey);
-      }
-      var filled = isTruthyForTemplate_(lookup[key]);
-      // 同一格出現兩個鍵（不應該發生）：合併成一格，任何一個有值就算有值，免得同一段範圍被改兩次。
-      var sameCell = cellsByRow[rowKey].cells.filter(function (c) { return c.tc.start === owningTc.start; })[0];
-      if (sameCell) {
-        sameCell.filled = sameCell.filled || filled;
-        return;
-      }
-      cellsByRow[rowKey].cells.push({ key: key, at: at, tc: owningTc, filled: filled });
+      // 獨立審查 A-12：同一格可能有兩份（mc:Choice 與 mc:Fallback），逐份處理；沒有就略過。
+      allIndexesOf_(source, placeholder).forEach(function (at) {
+        var owningTc = innermostRangeContaining_(tcRanges, at);
+        if (!owningTc) return; // 佔位符不在表格內：不屬於本函式處理的形態
+        var owningTr = innermostRangeContaining_(trRanges, at);
+        if (!owningTr) return;
+        var rowKey = String(owningTr.start);
+        if (!cellsByRow[rowKey]) {
+          cellsByRow[rowKey] = { tr: owningTr, tbl: innermostRangeContaining_(tblRanges, at), cells: [] };
+          rowOrder.push(rowKey);
+        }
+        var filled = isTruthyForTemplate_(lookup[key]);
+        // 同一格出現兩個鍵（不應該發生）：合併成一格，任何一個有值就算有值，免得同一段範圍被改兩次。
+        var sameCell = cellsByRow[rowKey].cells.filter(function (c) { return c.tc.start === owningTc.start; })[0];
+        if (sameCell) {
+          sameCell.filled = sameCell.filled || filled;
+          return;
+        }
+        cellsByRow[rowKey].cells.push({ key: key, at: at, tc: owningTc, filled: filled });
+      });
     });
   });
   var plans = rowOrder.map(function (rowKey) {

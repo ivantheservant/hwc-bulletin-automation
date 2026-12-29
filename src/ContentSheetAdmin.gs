@@ -899,6 +899,24 @@ function isWithinContentSheetLeadWindow_(todayIso, firstServiceDateIso, leadDays
 }
 
 /**
+ * 用途：獨立審查 C-12：自動建立／核對內容表失敗時寫 ErrorLog（以前除了「要移轉」之外都靜靜略過）。同一季、同一個原因每日最多一筆。
+ * Args:
+ *   quarterId {string}　code {string}　message {string}　todayIso {string}
+ * Returns:
+ *   {boolean} 這一次有沒有寫。
+ */
+function logAutoContentSheetFailure_(quarterId, code, message, todayIso) {
+  var key = 'CS_AUTO_FAIL_' + quarterId + '_' + code;
+  if (readTimedScriptProperty_(key, 2 * 86400) === todayIso) return false;
+  appendErrorLog_({
+    source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'autoCreateContentSheetsForUpcomingQuarters_', errorCode: code,
+    message: '自動準備內容表（季度 ' + quarterId + '）沒有完成：' + message + '（同一項每日只記一次）'
+  });
+  writeTimedScriptProperty_(key, todayIso);
+  return true;
+}
+
+/**
  * 用途：每週寄送流程順手做嘅事——揾出「職事表已經有、`BulletinWeeks`
  *   已經建咗骨架、但仲未寄過內容表邀請」而且已經進入提前通知期嘅季度，
  *   自動建立內容表並寄出邀請。
@@ -958,6 +976,7 @@ function autoCreateContentSheetsForUpcomingQuarters_() {
     try {
       serviceDates = resolveQuarterServiceDateEntries_(qid).dates.slice();
     } catch (err) {
+      logAutoContentSheetFailure_(qid, 'SERVICE_DATES_FAILED', (err && err.message) ? err.message : String(err), todayIso);
       result.skipped.push(qid);
       return;
     }
@@ -971,7 +990,16 @@ function autoCreateContentSheetsForUpcomingQuarters_() {
     }
 
     // 獨立審查 C-03：邀請信停用時只核對已有內容表的版面（要更新就照舊記 ErrorLog），不整份刷新；未有內容表照樣建立。
-    var built = buildOrRefreshContentSheet_(qid, inviteEnabled ? undefined : { checkOnly: true });
+    var built;
+    try {
+      built = buildOrRefreshContentSheet_(qid, inviteEnabled ? undefined : { checkOnly: true });
+    } catch (buildErr) {
+      // 獨立審查 C-12：一季出錯不可以令其餘季度沒有做，亦一定要留紀錄。
+      logAutoContentSheetFailure_(qid, (buildErr && buildErr.code) || 'BUILD_FAILED',
+        (buildErr && buildErr.message) ? buildErr.message : String(buildErr), todayIso);
+      result.skipped.push(qid);
+      return;
+    }
     if (!built.ok) {
       // 內容表 v2：舊版內容表要人手移轉（先看預覽），自動流程略過並留一筆紀錄（照 RETENTION_NEEDS_CONFIRMATION 的先例）。
       //    審查 A6：新欄位置原本有字（NEW_COLUMNS_NOT_EMPTY）同樣是「要人手處理才可以移轉」。
@@ -980,6 +1008,8 @@ function autoCreateContentSheetsForUpcomingQuarters_() {
           source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'autoCreateContentSheetsForUpcomingQuarters_',
           errorCode: 'CONTENT_SHEET_NEEDS_MIGRATION', message: built.message
         });
+      } else {
+        logAutoContentSheetFailure_(qid, built.reason || 'BUILD_FAILED', built.message || '', todayIso);
       }
       result.skipped.push(qid);
       return;

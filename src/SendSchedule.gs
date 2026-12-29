@@ -105,11 +105,13 @@ function computeNextSendSundayIso_(todayIso, sentIsoList, maxWeeks) {
  *   {string[]} `yyyy-MM-dd`，可能有重複（一期多個收件人），呼叫方不需要
  *     理會重複。
  */
-function readSentBulletinSundays_() {
+function readSentBulletinSundays_(options) {
   var rows = [];
   try {
     rows = readSheet_(SHEETS.SEND_LOG);
   } catch (err) {
+    // 獨立審查 A-16：自動寄送不可以把「讀不到」當作「從未寄過」（會重寄）；其他只用來推算預設日期的地方照舊。
+    if (options && options.strict === true) throw err;
     return [];
   }
 

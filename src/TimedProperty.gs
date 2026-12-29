@@ -70,3 +70,47 @@ function deleteTimedScriptProperty_(key) {
     // 刪不到最多十分鐘之後自己過期。
   }
 }
+
+/** 每日清理：超過這個日數的有時限記錄一定已經過期（現時最長的有效期是 30 日）。 */
+var TIMED_PROPERTY_PURGE_DAYS_ = 40;
+
+/**
+ * 用途：一段文字的 UTF-8 位元組數（指令碼屬性的上限以位元組計）。純函式。
+ * Args:
+ *   text {string}
+ * Returns:
+ *   {number}
+ */
+function utf8ByteLength_(text) {
+  return unescape(encodeURIComponent(String(text || ''))).length;
+}
+
+/**
+ * 用途：清除早已過期的有時限記錄（獨立審查 C-09：以前永遠不清，指令碼屬性的總容量只有 500 KB）。
+ *   只刪由 `writeTimedScriptProperty_()` 寫的格式（JSON，有 `at` 與 `value`），其他屬性一律不碰。
+ * Args:
+ *   nowMs {number=} 測試用；省略用現在。
+ * Returns:
+ *   {number} 刪了多少個。
+ * Raises:
+ *   Error 讀指令碼屬性失敗時原樣拋出。
+ */
+function purgeExpiredTimedProperties_(nowMs) {
+  var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  var cutoff = (Number(nowMs) || new Date().getTime()) - TIMED_PROPERTY_PURGE_DAYS_ * 86400 * 1000;
+  var deleted = 0;
+  Object.keys(all).forEach(function (key) {
+    var obj = null;
+    try {
+      obj = JSON.parse(all[key]);
+    } catch (err) {
+      return;
+    }
+    if (!obj || typeof obj !== 'object' || typeof obj.at !== 'number' || !Object.prototype.hasOwnProperty.call(obj, 'value')) return;
+    if (Object.keys(obj).length !== 2 || obj.at >= cutoff) return;
+    props.deleteProperty(key);
+    deleted++;
+  });
+  return deleted;
+}

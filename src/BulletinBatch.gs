@@ -29,6 +29,10 @@ function bulletinBatchTimeBudgetMs_() {
   return 5 * 60 * 1000;
 }
 
+/** 「全部重新產生」做到哪裏的記錄（指令碼屬性鍵前綴，後接季度 ID）；半小時之後作廢，免得改了內容之後仍然略過。 */
+var BULLETIN_BATCH_PROGRESS_PREFIX_ = 'BULLETIN_BATCH_DONE_';
+var BULLETIN_BATCH_PROGRESS_MAX_AGE_SEC_ = 1800;
+
 /**
  * 用途：判斷這次批次執行是不是應該因為接近時間上限而安全中止。純函式，
  *   方便測試不用真的等 5 分鐘。
@@ -127,8 +131,9 @@ function recordBulletinGeneration_(isoDate, docId, audit) {
  *   安全中止，已完成的不會遺失。
  * Args:
  *   quarterId {string} 季度 ID，例如 `'2027T4'`。
- *   options {{nowFn:function():number=}=} 選填，測試用來注入假的時間
- *     來源；正式路徑一律用 `Date.now()`。
+ *   options {{nowFn:function():number=, regenerate:boolean=}=} 選填。`nowFn` 是測試用來注入假的時間
+ *     來源；`regenerate:true`＝已經產生過的主日亦重新產生（獨立審查 A-21：以前只要在任何地方產生過一次，
+ *     批次就永遠跳過，之後改了內容亦拿不到新的）。接近時間上限而停下時，再按一次會接着做，不會由頭再做。
  * Returns:
  *   {{quarterId:string, total:number, succeeded:number, failed:number,
  *     skipped:number, stoppedForTime:boolean,
@@ -151,6 +156,14 @@ function generateQuarterBulletinsBatch_(quarterId, options) {
   var serviceDates = dateResolution.entries;
   var weekRowsByIso = readBulletinWeekRowsByIso_(quarterId);
 
+  var regenerate = opts.regenerate === true;
+  var progressKey = BULLETIN_BATCH_PROGRESS_PREFIX_ + String(quarterId);
+  var doneInThisBatch = {};
+  if (regenerate) {
+    String(readTimedScriptProperty_(progressKey, BULLETIN_BATCH_PROGRESS_MAX_AGE_SEC_) || '').split(',')
+      .forEach(function (iso) { if (iso) doneInThisBatch[iso] = true; });
+  }
+
   var results = [];
   var succeeded = 0;
   var failed = 0;
@@ -166,9 +179,9 @@ function generateQuarterBulletinsBatch_(quarterId, options) {
     var isoDate = serviceDates[i].isoDate;
     var weekRow = weekRowsByIso[isoDate];
 
-    if (bulletinAlreadyGenerated_(weekRow)) {
+    if (regenerate ? doneInThisBatch[isoDate] === true : bulletinAlreadyGenerated_(weekRow)) {
       skipped++;
-      results.push({ isoDate: isoDate, status: 'SKIPPED', message: '已經產生過（上次產生時間：' + formatDateForBatchReport_(weekRow.LAST_GENERATED_AT) + '），不重做。' });
+      results.push({ isoDate: isoDate, status: 'SKIPPED', message: '已經產生過（上次產生時間：' + formatDateForBatchReport_((weekRow || {}).LAST_GENERATED_AT) + '），不重做。' });
       continue;
     }
 
@@ -185,6 +198,10 @@ function generateQuarterBulletinsBatch_(quarterId, options) {
 
       var recorded = result.recorded;
       succeeded++;
+      if (regenerate) {
+        doneInThisBatch[isoDate] = true;
+        writeTimedScriptProperty_(progressKey, Object.keys(doneInThisBatch).join(','));
+      }
       results.push({
         isoDate: isoDate, status: 'OK',
         message: '已產生：' + result.file.fileName
@@ -198,6 +215,9 @@ function generateQuarterBulletinsBatch_(quarterId, options) {
       results.push({ isoDate: isoDate, status: 'FAILED', message: (err && err.message) ? err.message : String(err) });
     }
   }
+
+  // 由頭到尾做過一次就清除記錄，下一次「重新產生」全部再做；只有因為時間停下才留着，再按一次做餘下的。
+  if (regenerate && !stoppedForTime) deleteTimedScriptProperty_(progressKey);
 
   var summary = {
     quarterId: quarterId,
@@ -307,7 +327,21 @@ function menuGenerateQuarterBulletinsBatch_() {
       return;
     }
 
-    var summary = generateQuarterBulletinsBatch_(quarterId);
+    // 獨立審查 A-21：已經產生過的要不要重新產生，由使用者決定（重新產生會蓋過雲端硬碟上那一份 Word）。
+    var weekRows = readBulletinWeekRowsByIso_(quarterId);
+    var generatedCount = Object.keys(weekRows).filter(function (iso) { return bulletinAlreadyGenerated_(weekRows[iso]); }).length;
+    var regenerate = false;
+    if (generatedCount > 0) {
+      var again = ui.alert('產生本季全部週報',
+        '這一季有 ' + generatedCount + ' 個主日已經產生過 Word。\n\n'
+          + '按「是」：全部用最新內容重新產生，會蓋過雲端硬碟上原有的 Word（包括在 Word 內人手改過的地方）。\n'
+          + '按「否」：只產生未有 Word 的主日。',
+        ui.ButtonSet.YES_NO_CANCEL);
+      if (again !== ui.Button.YES && again !== ui.Button.NO) return;
+      regenerate = again === ui.Button.YES;
+    }
+
+    var summary = generateQuarterBulletinsBatch_(quarterId, { regenerate: regenerate });
     var lines = [
       '季度：' + summary.quarterId,
       '總共 ' + summary.total + ' 個主日：成功 ' + summary.succeeded

@@ -64,8 +64,7 @@ function quarterOpsMissingQuarterResult_(quarterId, title) {
   if (String(quarterId || '').trim()) return null;
   return {
     ok: false, quarterId: '', title: title, reason: 'NO_QUARTER_ID', lines: [],
-    message: '未能決定要處理哪一個季度。請在上方季度下拉先選一季，'
-      + '或者在 Config 填入 ' + CONFIG_KEYS.WORKING_QUARTER_ID + '。'
+    message: '未能決定要處理哪一個季度。請先在上方的季度下拉選單選擇一季，再試一次。'
   };
 }
 
@@ -188,7 +187,12 @@ function runCreateBlankWeeks_(quarterId) {
   if (guard) return guard;
 
   var qid = String(quarterId).trim();
-  var result = createBlankBulletinWeeks_(qid);
+  // 獨立審查 A-24：與每日自動建立同一把鎖，同一個主日不會出現兩行。
+  var result = withScriptLock_('runCreateBlankWeeks_', SAVE_LOCK_WAIT_MS_, function () {
+    return createBlankBulletinWeeks_(qid);
+  }, function () {
+    throw buildLockTimeoutError_(SAVE_LOCK_WAIT_MS_, '請稍等再按一次。');
+  });
 
   appendAuditLog_({
     action: 'WEBAPP_CREATE_WEEKS',
@@ -617,7 +621,7 @@ function quarterContentImport_(quarterId, apply) {
   var dryRun = isDryRun_();
   return {
     ok: true, quarterId: qid, title: title,
-    lines: buildContentImportDialogLines_(result, { dryRun: dryRun, applied: Boolean(apply) }),
+    lines: buildContentImportDialogLines_(result, { dryRun: dryRun, applied: Boolean(apply), web: true }),
     summary: {
       added: result.plan.added, updated: result.plan.updated,
       removed: result.plan.removed, unchanged: result.plan.unchanged

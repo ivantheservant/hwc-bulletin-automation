@@ -808,7 +808,7 @@ function generateBulletinDocx_(isoDate, options) {
   var unknownKeys = [];
 
   // 2026-11-02：年度 logo（Config YEAR_LOGO_FILE_ID，src/YearLogo.gs）。換不到不阻止產生，但一定出警告。
-  var yearLogoId = String(getConfig_(CONFIG_KEYS.YEAR_LOGO_FILE_ID, '') || '').trim();
+  var yearLogoId = yearLogoFileIdForDate_(getConfig_(CONFIG_KEYS.YEAR_LOGO_FILE_ID, ''), isoDate);
   var yearLogoImage = null;
   if (yearLogoId) {
     var logoRead = readYearLogoImage_(yearLogoId);
@@ -1024,6 +1024,26 @@ function saveBulletinDocx_(isoDate, generated) {
  *   Error 同 `saveBulletinDocx_()`。
  */
 function storeLatestBulletinDocx_(isoDate, generated, audit) {
+  // 獨立審查 A-20：產生（最慢的一段）在鎖外做；存檔與記下檔案 ID 在鎖內做，兩個人同時產生同一週才不會各建一個檔案。
+  var ready = generated || generateBulletinDocx_(isoDate);
+  if (!ready.ok) return ready;
+  return withScriptLock_('storeLatestBulletinDocx_', SAVE_LOCK_WAIT_MS_, function () {
+    return storeLatestBulletinDocxLocked_(isoDate, ready, audit);
+  }, function () {
+    throw buildLockTimeoutError_(SAVE_LOCK_WAIT_MS_, '請稍等再試一次。');
+  });
+}
+
+/**
+ * 用途：`storeLatestBulletinDocx_()` 拿到指令碼鎖之後的部分：存檔、記下檔案 ID、存版本。
+ * Args:
+ *   isoDate {string}　generated {Object} 已經產生好的 Word　audit {Object=}
+ * Returns:
+ *   {Object} 同 `storeLatestBulletinDocx_()`。
+ * Raises:
+ *   Error 存檔失敗時原樣拋出。
+ */
+function storeLatestBulletinDocxLocked_(isoDate, generated, audit) {
   var saved = saveBulletinDocx_(isoDate, generated);
   if (!saved.ok) return saved;
   var recorded = recordBulletinGeneration_(isoDate, saved.file.fileId, audit);

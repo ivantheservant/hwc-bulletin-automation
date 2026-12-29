@@ -103,6 +103,7 @@ function friendlyWarningText_(w) {
     case 'NO_PERSON_DISPLAY':
       return '「' + (name || '職事表上一位事奉人員') + '」' + noHonorific + '請通知管理員加上稱呼。';
     case 'PERSON_NOT_FOUND_IN_NAME_MAPPING':
+    case 'PERSON_NAME_BLANK_IN_NAME_MAPPING':
       return '職事表上有一位事奉人員的資料未齊，週報暫時用職事表寫的名字。如果名字不對，請通知管理員。';
     case 'NEXT_WEEK_NOT_IN_ROSTER':
       return '下一個主日在職事表未有資料（可能下一季的職事表未出），「下週事奉」暫時留白。職事表出了之後，按〔重新載入（讀最新）〕即可。';

@@ -32,6 +32,27 @@ var DOCX_DOCUMENT_RELS_ENTRY_ = 'word/_rels/document.xml.rels';
 var DOCX_IMAGE_RELATIONSHIP_TYPE_ = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 
 /**
+ * 用途：由 Config `YEAR_LOGO_FILE_ID` 取出某一個主日要用的圖片檔案 ID。純函式。
+ *   獨立審查 A-23：只有一個 ID 時，十二月預先產生下一年一月的週報會用錯 logo；現在可以按年份填。
+ * Args:
+ *   configValue {string} 一個檔案 ID（全部年份都用），或者 `2026=檔案ID,2027=檔案ID`（用主日的年份）。
+ *   isoDate {string} 主日 yyyy-MM-dd。
+ * Returns:
+ *   {string} 空字串＝用範本內的圖（沒有填，或者按年份填而沒有這一年）。
+ */
+function yearLogoFileIdForDate_(configValue, isoDate) {
+  var text = String(configValue || '').trim();
+  if (!/^\d{4}\s*[=＝]/.test(text)) return text;
+  var year = String(isoDate || '').slice(0, 4);
+  var found = '';
+  text.split(/[,，\n]/).forEach(function (part) {
+    var m = /^\s*(\d{4})\s*[=＝]\s*(\S+)\s*$/.exec(part);
+    if (m && m[1] === year) found = m[2];
+  });
+  return found;
+}
+
+/**
  * 用途：年度 logo 圖片的內容類型 → zip 內用的副檔名。只接受 PNG 與 JPEG（Word 一定認得）。純函式。
  * Args:
  *   contentType {string} 例如 `image/png`。

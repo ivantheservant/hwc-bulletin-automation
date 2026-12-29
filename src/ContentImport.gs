@@ -462,7 +462,7 @@ function buildContentImportTargets_(contentData, serviceDates, carryOver, listDa
       // 同一個主日內按「次序」排先後；次序相同就按內容表上的行號。
       // 2026-10-30（Ivan）：次序留空排在有次序的後面（以前 Number('') 當 0，排在最前）。
       Object.keys(byDate).forEach(function (iso) {
-        byDate[iso].sort(compareContentRowsBySeq_);
+        byDate[iso] = sortContentRowsOfDate_(byDate[iso]);
       });
     }
 
@@ -606,6 +606,44 @@ function normalizeContentCompareValue_(value) {
     return formatIsoDate_(value);
   }
   return String(value).trim();
+}
+
+/**
+ * 用途：把內容表清單分頁同一個主日的行排好（匯入與每日排序共用）。一般就是 `compareContentRowsBySeq_()`。純函式。
+ *
+ *   財政報告一期可以有兩個報告，填表的人很自然會兩個都由 10 開始編「次序」。單純按次序排的話，兩個報告的行會
+ *   交錯，數字就印到另一個報告（獨立審查 4-1 第一項，2026-12-30 核對成立）。所以有兩個或以上「報告標題」、而且
+ *   不同報告之內有相同的次序時，逐個報告排：報告的先後照內容表，標題那一行一定在最前。
+ * Args:
+ *   rows {Object[]} 同一個主日的行，帶 `SEQ_NO`、`__rowNo`；財政報告另有 `TITLE_OVERRIDE`。
+ * Returns:
+ *   {Object[]} 新陣列。
+ */
+function sortContentRowsOfDate_(rows) {
+  var bySeq = (rows || []).slice().sort(compareContentRowsBySeq_);
+  function hasTitle(row) { return String(row.TITLE_OVERRIDE === null || row.TITLE_OVERRIDE === undefined ? '' : row.TITLE_OVERRIDE).trim() !== ''; }
+  if (bySeq.filter(hasTitle).length < 2) return bySeq;
+
+  var blocks = [];
+  (rows || []).slice().sort(function (a, b) { return Number(a.__rowNo || 0) - Number(b.__rowNo || 0); }).forEach(function (row) {
+    if (blocks.length === 0 || hasTitle(row)) blocks.push([]);
+    blocks[blocks.length - 1].push(row);
+  });
+  var blockBySeq = {};
+  var repeated = blocks.some(function (block, i) {
+    return block.some(function (row) {
+      var seq = String(row.SEQ_NO === null || row.SEQ_NO === undefined ? '' : row.SEQ_NO).trim();
+      if (seq === '') return false;
+      if (blockBySeq[seq] !== undefined && blockBySeq[seq] !== i) return true;
+      blockBySeq[seq] = i;
+      return false;
+    });
+  });
+  if (!repeated) return bySeq;
+  return blocks.reduce(function (out, block) {
+    var head = hasTitle(block[0]) ? [block[0]] : [];
+    return out.concat(head, block.slice(head.length).sort(compareContentRowsBySeq_));
+  }, []);
 }
 
 /**
@@ -1251,9 +1289,8 @@ function previewContentImport_(quarterId, options) {
       ok: false, quarterId: qid, scope: 'QUARTER', reason: 'FILE_MISSING',
       message: '季度「' + qid + '」的內容表現在無法開啟（檔案 ID 開頭 '
         + maskContentFileId_(row.FILE_ID) + '）——可能已被刪除、移到沒有權限的位置，或者 ID 不正確。'
-        + '請在週報試算表的 ContentSheets 工作表找到季度「' + qid + '」那一行，'
-        + '確認檔案 ID 是否正確；如果那個檔案已經不存在，請將該行的「有效」改為 FALSE，'
-        + '然後重新建立一次內容表。'
+        + '請通知管理員核對。（管理員：在週報試算表的 ContentSheets 找到這一季那一行，核對檔案 ID；'
+        + '如果檔案已經不存在，把該行的「有效」改為 FALSE，再重新建立內容表。）'
     };
   }
 
@@ -1462,7 +1499,8 @@ function applyContentImport_(quarterId, options) {
       datesDone: Number(written.datesDone || 0),
       partial: written.partial === true
     };
-    updateContentSheetField_(preview.quarterId, 'LAST_IMPORTED_AT', new Date());
+    // 獨立審查 C-08：只做了一部分就不可以記「已匯入」。
+    if (!preview.progress.partial) updateContentSheetField_(preview.quarterId, 'LAST_IMPORTED_AT', new Date());
     return preview;
   }, function () {
     var lockErr = new Error('applyContentImport_：30 秒內拿不到指令碼鎖，'
@@ -1668,7 +1706,11 @@ function writeContentImportPlan_(plan, options) {
       // 找不到那一行：與舊做法一樣不寫（計畫是由現有的行算出來的，正常不會發生）。
       if (rowNo) {
         var done = setRowCellsTextSafe_(index.sheet, weekDef, rowNo, valuesByField,
-          { currentRow: index.rawByRowNo[rowNo], maxGap: CONTENT_IMPORT_ROW_MAX_GAP_ });
+          {
+            // 獨立審查 C-10：中間沒有改動的格會一併寫回，所以一定要用寫入前一刻的值，不可以用開始時讀的。
+            currentRow: function () { return index.sheet.getRange(rowNo, 1, 1, weekDef.keys.length).getValues()[0]; },
+            maxGap: CONTENT_IMPORT_ROW_MAX_GAP_
+          });
         stats.weekSegments += done.segments;
         stats.weekCells += done.cells;
       }
@@ -1803,7 +1845,7 @@ function writeContentImportAppendsForDate_(item, iso, doneOps) {
  *   「行號 → 這一行的原始格值」，給批次寫入找行與合併相鄰兩段用（`setRowCellsTextSafe_()`）。
  *   以前每一格改動都重新讀整張表找那一行。同一個主日出現多行時用最先那一行（與 `readBulletinWeekRowWithRowNo_()` 一樣）。
  * Returns:
- *   {{sheet:Object, rowNoByIso:Object<string,number>, rawByRowNo:Object<string,Array>}}
+ *   {{sheet:Object, rowNoByIso:Object<string,number>}}
  * Raises:
  *   Error 如果工作表不存在（與 `readRowsWithRowNo_()` 一樣先要初始化工作表）。
  */
@@ -1812,7 +1854,7 @@ function readBulletinWeeksRawIndex_() {
   if (!sheet) {
     throw new Error('writeContentImportPlan_：找不到工作表「' + SHEETS.BULLETIN_WEEKS + '」，請先執行「初始化工作表」。');
   }
-  var out = { sheet: sheet, rowNoByIso: {}, rawByRowNo: {} };
+  var out = { sheet: sheet, rowNoByIso: {} };
   var lastRow = sheet.getLastRow();
   if (lastRow < 3) return out;
   var values = sheet.getRange(3, 1, lastRow - 2, COLUMNS.BULLETIN_WEEKS.keys.length).getValues();
@@ -1825,7 +1867,6 @@ function readBulletinWeeksRawIndex_() {
     }
     if (!iso || Object.prototype.hasOwnProperty.call(out.rowNoByIso, iso)) continue;
     out.rowNoByIso[iso] = r + 3;
-    out.rawByRowNo[r + 3] = values[r];
   }
   return out;
 }
@@ -1968,7 +2009,7 @@ function buildContentImportDialogLines_(result, options) {
         + '」，內容表現在是「' + (c.sourceValue || '（空白）') + '」');
     });
     if (plan.conflicts.length > 10) {
-      lines.push('　（其餘 ' + (plan.conflicts.length - 10) + ' 格見完整明細。）');
+      lines.push('　（其餘 ' + (plan.conflicts.length - 10) + (opts.web ? ' 格未列出。）' : ' 格見完整明細。）'));
     }
     lines.push('　想改回跟隨內容表，把填寫介面那一格改成與內容表相同即可。');
   }
@@ -1990,7 +2031,7 @@ function buildContentImportDialogLines_(result, options) {
         + (b.isoDate ? ('（' + b.isoDate + '）') : ''));
     });
     if (plan.blankActiveRows.length > 10) {
-      lines.push('　（其餘 ' + (plan.blankActiveRows.length - 10) + ' 行見完整明細。）');
+      lines.push('　（其餘 ' + (plan.blankActiveRows.length - 10) + (opts.web ? ' 行未列出。）' : ' 行見完整明細。）'));
     }
     lines.push('　如果其中有些其實想停用，請在內容表那一格填 FALSE，然後再匯入一次。');
   }
@@ -2007,7 +2048,7 @@ function buildContentImportDialogLines_(result, options) {
     lines.push('⚠️ 提示 ' + plan.warnings.length + ' 項：');
     plan.warnings.slice(0, 5).forEach(function (w) { lines.push('　' + w); });
     if (plan.warnings.length > 5) {
-      lines.push('　（其餘 ' + (plan.warnings.length - 5) + ' 項已寫入 Diagnostics。）');
+      lines.push('　（其餘 ' + (plan.warnings.length - 5) + (opts.web ? ' 項未列出。）' : ' 項已寫入 Diagnostics。）'));
     }
   }
 
@@ -2018,7 +2059,8 @@ function buildContentImportDialogLines_(result, options) {
       lines.push('　' + formatContentImportDetail_(d));
     });
     if (plan.details.length > CONTENT_IMPORT_PREVIEW_ROWS_) {
-      lines.push('　（共 ' + plan.details.length + ' 行，全份已寫入 Diagnostics 工作表。）');
+      lines.push(opts.web ? '　（其餘 ' + (plan.details.length - CONTENT_IMPORT_PREVIEW_ROWS_) + ' 行未列出。）'
+        : '　（共 ' + plan.details.length + ' 行，全份已寫入 Diagnostics 工作表。）');
     }
   }
 
