@@ -113,19 +113,21 @@ function planChatText_(text, options) {
  * Args:
  *   batch {Object} `extractChatBatches_()` 其中一項。
  *   log {Object[]} `readChatLog_()`。
- *   options {{answerQueries:boolean=}=}
+ *   options {{answerQueries:boolean=, resume:Object=}=} `resume`＝上次時間不夠而未做完的總結行（src/ChatInbox.gs）：
+ *     只重新核對「未完成」的行，其餘照紀錄。
  * Returns:
  *   {{id:string, logId:string, isoDate:string, operator:string, error:string, hash:string, week:?Object, rows:Object[]}}
  *     每行 `{no, action, fields, raw, status, reply, lines:string[], change:?Object, code:string}`。
  */
 function planChatBatch_(batch, log, options) {
+  var resume = (options || {}).resume || null;
   var out = { id: batch.id, logId: batch.id, isoDate: batch.isoDate, operator: batch.operator, error: batch.error, hash: '', week: null, rows: [] };
   out.rows = batch.rows.map(function (r) {
     return { no: r.no, action: r.action, fields: r.fields, raw: r.raw || '', parseError: r.error, status: '', reply: '', lines: [], change: null, code: '' };
   });
   if (!out.error) {
     out.hash = chatBatchHash_(batch);
-    var twin = findChatTwin_(log, batch, out.hash);
+    var twin = resume ? null : findChatTwin_(log, batch, out.hash);
     if (twin) {
       out.error = '這一批已經在 ' + twin.UPDATED_AT + ' 處理過（批次 ' + twin.BATCH_ID + '，' + twin.STATUS + '），沒有再執行。真的要再做一次，請用新的批次編號';
     }
@@ -138,8 +140,16 @@ function planChatBatch_(batch, log, options) {
     out.rows.forEach(function (r) { r.status = CHAT_STATUS_.STOPPED; });
     return out;
   }
-  out.logId = uniqueChatBatchId_(log, batch.isoDate, batch.id);
-  out.rows.forEach(function (r) { planChatRow_(out, r, log, options || {}); });
+  out.logId = resume ? resume.BATCH_ID : uniqueChatBatchId_(log, batch.isoDate, batch.id);
+  out.rows.forEach(function (r) {
+    var logged = resume ? log.filter(function (l) {
+      return l.SERVICE_DATE === out.isoDate && l.BATCH_ID === out.logId && Number(l.LINE_NO) === r.no;
+    })[0] : null;
+    if (logged) r.rowNo = logged.__rowNo;
+    if (logged && logged.STATUS !== CHAT_STATUS_.PARTIAL) { r.status = logged.STATUS; r.reply = logged.REPLY; return; }
+    r.resumed = Boolean(logged);
+    planChatRow_(out, r, log, options || {});
+  });
   refuseChatClashes_(out.rows);
   return out;
 }

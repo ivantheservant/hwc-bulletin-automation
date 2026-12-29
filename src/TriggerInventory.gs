@@ -14,6 +14,7 @@
  *   - `weeklyBulletinSendTrigger_`＝1（星期一自動寄送）；
  *   - `onFillGridEdit_`＝1：名字是季度填寫表年代留下的，但同一個 onEdit 觸發器兼做 Config 人手改動
  *     稽核（事故四十三，bug class 101），季度填寫表停用之後仍然要保留；
+ *   - `chatInboxCheckTrigger_`＝1（AI 助手自動收件開啟時；預設關閉，預期 0）；
  *   - `fillReconcileTrigger_`＝0、`onSpeakerFormSubmit_`＝0：已停用，由「季度工具 ▸ 停用舊功能」拆走。
  *
  * 讀不到觸發器清單（未授權等）一律當「讀不到」（`actual:null`），不當成 0 個（bug class 41）。
@@ -76,7 +77,7 @@ function expectedProjectTriggers_() {
       handler: 'onSpeakerFormSubmit_', label: '講員表格提交（已停用）', expected: 0, retired: true,
       missingHint: '', duplicateHint: ''
     }
-  ];
+  ].concat(chatInboxExpectedTriggers_());
 }
 
 /**

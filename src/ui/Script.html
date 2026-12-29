@@ -576,7 +576,10 @@
     apiLogClientError: 'quiet',
     // AI 助手第一階段：建立交收資料夾、更新「週報現況」。不改動週報，再按一次無害。
     apiCreateChatFolder: 'quiet',
-    apiRefreshChatStatusDoc: 'quiet'
+    apiRefreshChatStatusDoc: 'quiet',
+    // 自動收件：開關和〔現在檢查一次〕。做過的指令不會重做，再按一次無害。
+    apiSetChatInboxEnabled: 'quiet',
+    apiCheckChatInboxNow: 'quiet'
   };
 
   /**
@@ -5222,7 +5225,7 @@
   /** 核對過的文字、指紋與結果文字。文字一改就要重新核對。 */
   var chatPanel = { checkedText: '', fingerprint: '', resultText: '', runnable: 0, busy: false };
   var CHAT_BUTTON_IDS = ['chatCopyStatusBtn', 'chatCheckBtn', 'chatRunBtn', 'chatRecentBtn', 'chatCopyResultBtn', 'chatCloseBtn',
-    'chatFolderBtn', 'chatRefreshStatusBtn'];
+    'chatFolderBtn', 'chatRefreshStatusBtn', 'chatInboxOpenBtn', 'chatInboxCloseBtn', 'chatInboxNowBtn', 'chatInboxInfoBtn'];
   /** 要用顏色提醒的狀態（字眼由伺服器決定，見 src/ChatLog.gs 的 CHAT_STATUS_）。 */
   var CHAT_PROBLEM_STATUSES = ['不合格', '有矛盾', '失敗', '未執行', '未完成', '中斷', '需要處理'];
 
@@ -5428,6 +5431,42 @@
   }
 
   /**
+   * 用途：畫自動收件的狀態。
+   * Args:
+   *   data {Object} `apiGetChatInboxPanel` 的 data。
+   * Returns:
+   *   {void}
+   */
+  function renderChatInboxInfo(data) {
+    var lines = ['自動收件：' + (data.enabled ? '已開啟，每 ' + data.minutes + ' 分鐘檢查一次' : '已關閉')];
+    if (data.enabled && data.installed === false) lines.push('⚠ 設定是開啟，但沒有定時檢查。請按〔關閉自動收件〕，再按〔開啟自動收件〕。');
+    if (!data.enabled && data.installed === true) lines.push('⚠ 設定是關閉，但仍有定時檢查。請再按一次〔關閉自動收件〕。');
+    lines.push('最近一次檢查：' + (data.lastCheck ? data.lastCheck + '，' + data.lastText : '未檢查過'));
+    lines.push('「週報現況」最近一次更新：' + (data.docUpdated || '未更新過') + (data.docError ? '（未能更新：' + data.docError + '）' : ''));
+    if (data.folderProblem) lines.push('交收資料夾：' + data.folderProblem);
+    if (data.readError) lines.push('⚠ 系統讀不到 Google 文件的內容，自動收件不可以用，請繼續用貼上指令：' + data.readError);
+    if (data.dryRun) lines.push('現時是測試模式，不會寄出結果電郵；請按〔最近的批次〕看結果。');
+    document.getElementById('chatInboxInfo').textContent = lines.join('\n');
+    var link = document.getElementById('chatFolderLink');
+    link.href = data.folderUrl || '';
+    link.classList[data.folderUrl ? 'remove' : 'add']('hidden');
+  }
+
+  /**
+   * 用途：讀取自動收件的狀態。
+   * Args:
+   *   notice {string=} 讀完之後在說明列顯示的一句（剛做完的動作的結果）。
+   * Returns:
+   *   {void}
+   */
+  function loadChatInboxInfo(notice) {
+    callChatServer('apiGetChatInboxPanel', [], notice || '讀取自動收件的狀態…', function (data) {
+      renderChatInboxInfo(data);
+      showChatNotice(notice || '');
+    });
+  }
+
+  /**
    * 用途：接上面板的按鈕（由 init() 呼叫）。
    * Returns:
    *   {void}
@@ -5453,6 +5492,12 @@
     });
     on('chatFolderBtn', 'click', function () {
       callChatServer('apiCreateChatFolder', [], '建立中…（大約一分鐘）', function (data) { showChatNotice(data.message || ''); });
+    });
+    on('chatInboxInfoBtn', 'click', function () { loadChatInboxInfo(); });
+    [['chatInboxOpenBtn', 'apiSetChatInboxEnabled', [true], '開啟中…（大約一分鐘，會先更新「週報現況」）'],
+      ['chatInboxCloseBtn', 'apiSetChatInboxEnabled', [false], '關閉中…'],
+      ['chatInboxNowBtn', 'apiCheckChatInboxNow', [], '檢查中…（有新的指令就會執行，可能需要幾分鐘）']].forEach(function (b) {
+      on(b[0], 'click', function () { callChatServer(b[1], b[2], b[3], function (data) { loadChatInboxInfo(data.message || ''); }); });
     });
     on('chatRefreshStatusBtn', 'click', function () {
       callChatServer('apiRefreshChatStatusDoc', [], '更新中…（大約一分鐘）', function (data) { showChatNotice(data.message || '', !data.updated); });

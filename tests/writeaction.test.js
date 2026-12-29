@@ -654,7 +654,9 @@ test('G13-10 分類：Script.html 用到的每一個 api 名稱都分了寫入�
     // AI 助手第一階段：核對、複製現況、最近的批次（唯讀）。
     'apiCheckChatCommand', 'apiGetChatStatusText', 'apiListChatBatches',
     // AI 助手第一階段：建立交收資料夾、更新「週報現況」（不改動週報，再按一次無害）。
-    'apiCreateChatFolder', 'apiRefreshChatStatusDoc'
+    'apiCreateChatFolder', 'apiRefreshChatStatusDoc',
+    // 自動收件：狀態（唯讀）、開關、現在檢查一次（做過的指令不會重做）。
+    'apiGetChatInboxPanel', 'apiSetChatInboxEnabled', 'apiCheckChatInboxNow'
   ];
   const used = {};
   (js.match(/'api[A-Z][A-Za-z]+'/g) || []).forEach(function (s) { used[s.slice(1, -1)] = true; });

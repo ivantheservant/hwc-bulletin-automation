@@ -137,4 +137,23 @@ test('F-5 複製現況、最近的批次', function () {
   assert.ok(/未有任何批次/.test(ui.get('chatResult').all()));
 });
 
+test('F-6 自動收件：開啟、關閉、現在檢查一次，做完重新讀取狀態；設定和定時檢查不一致、讀不到文件都要提醒', function () {
+  const ui = makeUi();
+  ui.click('chatInboxOpenBtn');
+  assert.strictEqual(ui.calls[0].fn, 'apiSetChatInboxEnabled');
+  assert.strictEqual(ui.calls[0].args[0], true);
+  ui.reply({ message: '已開啟' });
+  assert.strictEqual(ui.calls[1].fn, 'apiGetChatInboxPanel');
+  ui.reply({ enabled: true, installed: false, minutes: 5, lastCheck: '2027-11-10 10:00:00', lastText: '沒有新的指令', readError: '沒有權限', folderUrl: '' });
+  const info = ui.get('chatInboxInfo').textContent;
+  assert.ok(/每 5 分鐘/.test(info) && /2027-11-10 10:00:00/.test(info) && /沒有定時檢查/.test(info) && /讀不到 Google 文件/.test(info), info);
+  assert.strictEqual(ui.get('chatNotice').textContent, '已開啟');
+  ui.click('chatInboxCloseBtn');
+  assert.strictEqual(ui.calls[2].args[0], false);
+  ui.reply({ message: '已關閉' });
+  ui.reply({ enabled: false, installed: false, lastCheck: '' });
+  ui.click('chatInboxNowBtn');
+  assert.strictEqual(ui.calls[4].fn, 'apiCheckChatInboxNow');
+});
+
 T.done();

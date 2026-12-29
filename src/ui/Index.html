@@ -604,6 +604,15 @@
             <button type="button" class="btn btn-small" id="chatFolderBtn">建立交收資料夾</button>
             <button type="button" class="btn btn-small" id="chatRefreshStatusBtn">更新週報現況</button>
           </div>
+          <p class="hint">自動收件：開啟之後，系統會定時讀取 Gemini 建立的「週報指令」檔案，核對和執行，並把結果電郵給提交人。預設關閉。</p>
+          <div class="dialog-toolbar">
+            <button type="button" class="btn btn-small" id="chatInboxOpenBtn">開啟自動收件</button>
+            <button type="button" class="btn btn-small" id="chatInboxCloseBtn">關閉自動收件</button>
+            <button type="button" class="btn btn-small" id="chatInboxNowBtn">現在檢查一次</button>
+            <button type="button" class="btn btn-small" id="chatInboxInfoBtn">查看狀態</button>
+          </div>
+          <div id="chatInboxInfo" class="chat-inbox-info"></div>
+          <a id="chatFolderLink" class="hidden" target="_blank" rel="noopener">開啟交收資料夾</a>
         </details>
       </div>
       <div class="dialog-actions">
