@@ -432,7 +432,9 @@
     apiCreateSpecialService: 'week',
     // 2026-10-30：取消特別崇拜。再按一次無害（已經取消就講「已經取消」，不會再寫）。
     apiCancelSpecialService: 'week',
-    apiSetSpecialContentSource: 'week'
+    apiSetSpecialContentSource: 'week',
+    // AI 助手第一階段：執行指令。同一批再執行一次無害（系統會說這一批已經處理過）。
+    apiRunChatCommand: 'week'
   };
 
   /**
@@ -5209,9 +5211,247 @@
     });
   }
 
+  // BEGIN chat-panel（tests/chatpanel.test.js 會抽出這一段在假環境上執行，請保持自足）
+  // =====================================================================
+  // AI 助手第一階段：〔貼上指令（AI 助手）〕
+  // =====================================================================
+
+  /** 核對過的文字、指紋與結果文字。文字一改就要重新核對。 */
+  var chatPanel = { checkedText: '', fingerprint: '', resultText: '', runnable: 0, busy: false };
+  var CHAT_BUTTON_IDS = ['chatCopyStatusBtn', 'chatCheckBtn', 'chatRunBtn', 'chatRecentBtn', 'chatCopyResultBtn', 'chatCloseBtn'];
+  /** 要用顏色提醒的狀態（字眼由伺服器決定，見 src/ChatLog.gs 的 CHAT_STATUS_）。 */
+  var CHAT_PROBLEM_STATUSES = ['不合格', '有矛盾', '失敗', '未執行', '未完成', '中斷', '需要處理'];
+
+  /**
+   * 用途：按現時狀態停用或開放面板的按鈕。〔執行〕只在「核對過、文字沒有改動、有可以執行的行」時開放。
+   * Returns:
+   *   {void}
+   */
+  function refreshChatButtons() {
+    var text = document.getElementById('chatText').value;
+    CHAT_BUTTON_IDS.forEach(function (id) { document.getElementById(id).disabled = chatPanel.busy; });
+    if (chatPanel.busy) return;
+    document.getElementById('chatRunBtn').disabled = !(chatPanel.fingerprint && chatPanel.runnable > 0 && text === chatPanel.checkedText);
+    document.getElementById('chatCopyResultBtn').disabled = !chatPanel.resultText;
+  }
+
+  /**
+   * 用途：面板內的一句說明。
+   * Args:
+   *   text {string} 空字串＝收起。　isError {boolean=}
+   * Returns:
+   *   {void}
+   */
+  function showChatNotice(text, isError) {
+    var box = document.getElementById('chatNotice');
+    box.className = 'chat-notice' + (isError ? ' error' : '') + (text ? '' : ' hidden');
+    box.textContent = text || '';
+  }
+
+  /**
+   * 用途：面板的伺服器呼叫：處理中停用按鈕，失敗在面板內顯示（頂部訊息列會被對話框遮住）。
+   * Args:
+   *   fnName {string}　args {Array}　busyText {string}　onData {function(Object):void} 收到 `data`。
+   * Returns:
+   *   {void}
+   */
+  function callChatServer(fnName, args, busyText, onData) {
+    chatPanel.busy = true;
+    showChatNotice(busyText);
+    refreshChatButtons();
+    function finish() { chatPanel.busy = false; refreshChatButtons(); }
+    callServer(fnName, args, function (resp) {
+      chatPanel.busy = false;
+      if (!resp || !resp.ok) {
+        // 核對之後資料有改動等情況：舊的核對結果作廢，要重新核對。
+        chatPanel.fingerprint = '';
+        refreshChatButtons();
+        showChatNotice((resp && resp.error && resp.error.message) || '未能完成，請稍後再試。', true);
+        return;
+      }
+      onData(resp.data || {});
+      refreshChatButtons();
+    }, { busyText: busyText, onError: function (message) { finish(); showChatNotice(message, true); } });
+  }
+
+  /**
+   * 用途：把文字複製到剪貼簿；瀏覽器不准就請用戶自己選取。
+   * Args:
+   *   text {string}　doneText {string}
+   * Returns:
+   *   {void}
+   */
+  function copyChatText(text, doneText) {
+    function ok() { showChatNotice(doneText); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        var copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (copied) { ok(); return; }
+      } catch (err) { /* 下面顯示文字給用戶自己複製 */ }
+      var result = document.getElementById('chatResult');
+      result.innerHTML = '';
+      var manual = el('textarea', 'chat-text');
+      manual.rows = 12;
+      manual.value = text;
+      result.appendChild(manual);
+      showChatNotice('瀏覽器不准自動複製，請在下面的方格按 Ctrl+A，再按 Ctrl+C。', true);
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, fallback);
+        return;
+      }
+    } catch (err) { /* 退回舊方法 */ }
+    fallback();
+  }
+
+  /**
+   * 用途：畫一批的結果（核對、執行、最近的批次共用）。全部用 textContent。
+   * Args:
+   *   batch {Object} 伺服器回傳的一批。
+   * Returns:
+   *   {HTMLElement}
+   */
+  function buildChatBatchElement(batch) {
+    var box = el('div', 'chat-batch');
+    var title = el('h4');
+    title.textContent = '批次 ' + (batch.id || '（未能讀取）') + (batch.sourceId && batch.sourceId !== batch.id ? '（指令寫 ' + batch.sourceId + '）' : '')
+      + '｜主日 ' + (batch.isoDate || '（不正確）') + (batch.at ? '｜' + batch.at : '') + (batch.fileName ? '｜檔案 ' + batch.fileName : '')
+      + (batch.status ? '｜' + batch.status : '');
+    box.appendChild(title);
+    if (batch.error || batch.reply) {
+      var head = el('div', batch.error ? 'chat-problem' : '');
+      head.textContent = batch.error ? '整批沒有執行：' + batch.error : batch.reply;
+      box.appendChild(head);
+    }
+    if (batch.confirmCode) box.appendChild(buildChatCodeElement(batch.confirmCode));
+    var list = el('ul');
+    (batch.rows || []).forEach(function (r) {
+      var item = el('li', CHAT_PROBLEM_STATUSES.indexOf(r.status) !== -1 ? 'chat-problem' : '');
+      var line = el('div');
+      line.textContent = '第 ' + r.no + ' 行｜' + r.status + '｜' + r.action + (r.field ? '｜' + r.field : '') + (r.reply ? '｜' + r.reply : '');
+      item.appendChild(line);
+      if (r.sourceText) { var src = el('div', 'hint'); src.textContent = '原文：' + r.sourceText; item.appendChild(src); }
+      (r.lines || []).forEach(function (t) { var d = el('div'); d.textContent = t; item.appendChild(d); });
+      if (r.confirmCode) item.appendChild(buildChatCodeElement(r.confirmCode));
+      list.appendChild(item);
+    });
+    box.appendChild(list);
+    return box;
+  }
+
+  /**
+   * 用途：確認碼一行。確認碼只在畫面顯示，〔複製結果〕不包括。
+   * Args:
+   *   code {string}
+   * Returns:
+   *   {HTMLElement}
+   */
+  function buildChatCodeElement(code) {
+    var d = el('div', 'chat-code');
+    d.textContent = '確認碼 ' + code + '：看清楚影響之後，如果確定要做，請把這 4 個數字告訴 Gemini，用新的批次編號再提交一次。';
+    return d;
+  }
+
+  function renderChatBatches(batches, emptyText) {
+    var result = document.getElementById('chatResult');
+    result.innerHTML = '';
+    if (!batches || batches.length === 0) {
+      var none = el('p', 'dialog-empty');
+      none.textContent = emptyText;
+      result.appendChild(none);
+      return;
+    }
+    batches.forEach(function (b) { result.appendChild(buildChatBatchElement(b)); });
+  }
+
+  /** 用途：〔核對〕。只讀。 */
+  function checkChatText() {
+    var text = document.getElementById('chatText').value;
+    if (text.trim() === '') { showChatNotice('請先貼上指令。', true); return; }
+    callChatServer('apiCheckChatCommand', [text], '核對中…', function (data) {
+      chatPanel.checkedText = text;
+      chatPanel.fingerprint = data.fingerprint || '';
+      chatPanel.runnable = Number(data.readyCount || 0);
+      chatPanel.resultText = data.resultText || '';
+      renderChatBatches(data.batches, '找不到指令。請由「#指令」複製到「#完」，再貼一次。');
+      document.getElementById('chatRunBtn').textContent = chatPanel.runnable > 0 ? '執行 ' + chatPanel.runnable + ' 項' : '執行';
+      showChatNotice(chatPanel.runnable > 0
+        ? '核對完成，有 ' + chatPanel.runnable + ' 項可以執行，仍未更改任何內容。看清楚之後按〔執行〕；不合格的行不會執行。'
+        : '核對完成，沒有可以執行的項目。有不合格的行，可以按〔複製結果〕貼回 Gemini 改正。');
+    });
+  }
+
+  /** 用途：〔執行〕。畫面上有未儲存的改動就先問，因為做完會重新載入這一週。 */
+  function runChatText() {
+    var text = document.getElementById('chatText').value;
+    if (!chatPanel.fingerprint || text !== chatPanel.checkedText) { showChatNotice('文字有改動，請先按〔核對〕。', true); return; }
+    confirmBeforeReloadingWeek('執行指令', '執行指令', function () {
+      callChatServer('apiRunChatCommand', [text, chatPanel.fingerprint], '執行中…（可能需要一兩分鐘，請不要關閉這一頁）', function (data) {
+        chatPanel.fingerprint = '';
+        chatPanel.runnable = 0;
+        chatPanel.resultText = data.resultText || '';
+        document.getElementById('chatRunBtn').textContent = '執行';
+        renderChatBatches(data.batches, '沒有執行任何指令。');
+        showChatNotice([data.message || ''].concat(data.notes || []).join('\n'));
+        if (state.isoDate) loadWeek(state.isoDate, { keepMessage: true });
+        refreshWeekSelectorLabels();
+      });
+    });
+  }
+
+  /**
+   * 用途：開啟、關閉面板。
+   * Args:
+   *   open {boolean}
+   * Returns:
+   *   {void}
+   */
+  function toggleChatPanel(open) {
+    if (!open && chatPanel.busy) return;
+    document.getElementById('chatDialogBackdrop').classList[open ? 'remove' : 'add']('hidden');
+    if (open) refreshChatButtons();
+  }
+
+  /**
+   * 用途：接上面板的按鈕（由 init() 呼叫）。
+   * Returns:
+   *   {void}
+   */
+  function wireChatPanel() {
+    function on(id, type, fn) { document.getElementById(id).addEventListener(type, fn); }
+    on('chatPanelBtn', 'click', function () { toggleChatPanel(true); });
+    on('chatCloseBtn', 'click', function () { toggleChatPanel(false); });
+    on('chatText', 'input', refreshChatButtons);
+    on('chatCheckBtn', 'click', checkChatText);
+    on('chatRunBtn', 'click', runChatText);
+    on('chatCopyStatusBtn', 'click', function () {
+      callChatServer('apiGetChatStatusText', [], '讀取現況中…（大約半分鐘）', function (data) {
+        copyChatText(data.text || '', '已複製現況，請貼到 Gemini 的對話。');
+      });
+    });
+    on('chatCopyResultBtn', 'click', function () { copyChatText(chatPanel.resultText, '已複製結果，請貼到 Gemini 的對話。確認碼沒有包括在內。'); });
+    on('chatRecentBtn', 'click', function () {
+      callChatServer('apiListChatBatches', [], '讀取最近的批次…', function (data) {
+        renderChatBatches(data.batches, '未有任何批次。');
+        showChatNotice('最近 10 批的結果，由新至舊。');
+      });
+    });
+    refreshChatButtons();
+  }
+  // END chat-panel
+
   function init() {
     wireGlobalErrorHandlers();
     wireStaticEvents();
+    wireChatPanel();
     wireViewOnlyMode();
     document.getElementById('missingPanel').classList.add('hidden');
     document.getElementById('conflictPanel').classList.add('hidden');

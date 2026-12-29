@@ -491,6 +491,8 @@ function protectedSheetNames_() {
     SHEETS.WEEK_SNAPSHOTS,
     // 講員表格答案記錄：全部由系統寫（「有效」欄是唯一容許人手改的格）。
     SHEETS.SPEAKER_FORM_SUBMISSIONS,
+    // AI 助手的指令紀錄：全部由系統寫；「不可以執行兩次」與「還原批次」以它為準。
+    SHEETS.CHAT_COMMAND_LOG,
     // ContentSheets 只記「每季內容表指向哪一個檔案」，全部由系統寫；
     // 人手改一個檔案 ID 只會令匯入指去錯的檔案，所以一律受保護。
     SHEETS.CONTENT_SHEETS,

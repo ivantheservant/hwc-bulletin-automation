@@ -326,13 +326,13 @@ test('Config：十六個新鍵都有預設值與說明；題目字眼、尊稱�
     keys.map(function (k) { return seed[k].note; }).concat([seed.SPEAKER_FORM_TITLE.value, seed.SPEAKER_FORM_DESCRIPTION.value, seed.SPEAKER_FORM_CONFIRMATION.value]));
 });
 
-test('SpeakerFormSubmissions 欄位依次是指定的十個，新工作表排在最後', function () {
+test('SpeakerFormSubmissions 欄位依次是指定的十個，排在最後第二（最後是 AI 助手的 ChatCommandLog）', function () {
   const sb = makeEnv().sandbox;
   assert.deepStrictEqual(plain(sb.COLUMNS.SPEAKER_FORM_SUBMISSIONS.keys), [
     'TIMESTAMP', 'SERVICE_DATE', 'RESPONDENT_EMAIL', 'SPEAKER_NAME', 'SCRIPTURE_REF', 'SERMON_TITLE', 'NOTES', 'RESULT', 'DETAIL', 'ACTIVE'
   ]);
   const ids = Object.keys(sb.SHEETS);
-  assert.strictEqual(ids[ids.length - 1], 'SPEAKER_FORM_SUBMISSIONS');
+  assert.deepStrictEqual(ids.slice(-2), ['SPEAKER_FORM_SUBMISSIONS', 'CHAT_COMMAND_LOG']);
 });
 
 // =====================================================================

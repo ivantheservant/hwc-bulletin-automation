@@ -76,6 +76,9 @@
       <!-- 2026-10-30：特別崇拜（非主日，例如受苦節）。按了出下面的小表格，先預覽再確定。 -->
       <button id="specialServiceBtn" type="button" class="btn btn-secondary"
               title="主日以外的崇拜（例如受苦節、除夕感恩崇拜）：沒有職事表資料，事奉人員與程序在這裏填，家事報告等跟上一個主日">建立特別崇拜…</button>
+      <!-- AI 助手第一階段：只可以看的用戶這一粒會停用；真正把關在伺服器。 -->
+      <button id="chatPanelBtn" type="button" class="btn btn-secondary"
+              title="貼上 Gemini 寫好的指令：先核對，看過結果再執行">貼上指令（AI 助手）</button>
       <button id="saveBtn" type="button" class="btn btn-primary" data-save-button>儲存</button>
     </div>
     <div id="specialServiceForm" class="special-service-form hidden">
@@ -574,6 +577,29 @@
         <button type="button" class="btn btn-secondary" id="confirmCancelBtn">取消</button>
         <button type="button" class="btn btn-secondary hidden" id="confirmAltBtn">另一個選擇</button>
         <button type="button" class="btn btn-primary" id="confirmOkBtn">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 助手第一階段：〔貼上指令（AI 助手）〕。內容一律用 textContent 填入。 -->
+  <div id="chatDialogBackdrop" class="dialog-backdrop hidden">
+    <div class="dialog chat-dialog" role="dialog" aria-modal="true" aria-labelledby="chatDialogTitle">
+      <h3 id="chatDialogTitle">貼上指令（AI 助手）</h3>
+      <div class="dialog-body">
+        <p class="hint">按〔複製現況〕把週報現時的資料交給 Gemini；Gemini 寫好指令之後，由「#指令」複製到「#完」，貼到下面，先按〔核對〕，看過結果再按〔執行〕。已發佈或已封存的主日不可以經指令更改。</p>
+        <textarea id="chatText" rows="8" class="chat-text" placeholder="在這裏貼上指令"></textarea>
+        <div class="dialog-toolbar">
+          <button type="button" class="btn btn-small" id="chatCopyStatusBtn">複製現況</button>
+          <button type="button" class="btn btn-small" id="chatCheckBtn">核對</button>
+          <button type="button" class="btn btn-small btn-primary" id="chatRunBtn" disabled>執行</button>
+          <button type="button" class="btn btn-small" id="chatRecentBtn">最近的批次</button>
+          <button type="button" class="btn btn-small" id="chatCopyResultBtn" disabled>複製結果</button>
+        </div>
+        <p id="chatNotice" class="chat-notice hidden" role="status"></p>
+        <div id="chatResult"></div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" id="chatCloseBtn">關閉</button>
       </div>
     </div>
   </div>

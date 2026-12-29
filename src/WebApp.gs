@@ -220,6 +220,9 @@ function isWebAppEnabled_() {
  *   {string} 查不到時回空字串。
  */
 function getCallerEmail_() {
+  // AI 助手自動收件：以已核對的提交人身分執行（src/ChatLog.gs；網頁呼叫一律是空字串，照舊看登入者）。
+  var acting = chatActorEmail_();
+  if (acting) return acting;
   try {
     return Session.getActiveUser().getEmail() || '';
   } catch (err) {
@@ -367,7 +370,7 @@ function assertCallerAuthorized_() {
  *
  *   純字串常數，沒有跨檔案頂層引用，不受載入次序影響。
  */
-var EXPECTED_USER_ERROR_CODES_ = Object.freeze(['STALE', 'FIELD_CONFLICT', 'CLIENT_OUTDATED', 'SPECIAL_SERVICE_CANCELLED', 'VIEW_ONLY']);
+var EXPECTED_USER_ERROR_CODES_ = Object.freeze(['STALE', 'FIELD_CONFLICT', 'CLIENT_OUTDATED', 'SPECIAL_SERVICE_CANCELLED', 'VIEW_ONLY', 'CHAT_PLAN_CHANGED']);
 
 /**
  * 用途：把一個會拋錯的函式包成統一的 `{ ok, data?, error? }` 形狀，並在

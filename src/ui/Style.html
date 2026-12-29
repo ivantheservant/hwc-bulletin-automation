@@ -428,6 +428,17 @@
   .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5em; margin-top: 0.8em; }
   .dialog-empty { font-size: 13px; color: #555; padding: 1em 0; }
 
+  /* ---- AI 助手第一階段：〔貼上指令（AI 助手）〕 ---- */
+  .chat-dialog { max-width: 900px; }
+  .chat-text { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 13px; margin: 0.5em 0; }
+  .chat-notice { font-size: 13px; background: #eef3fb; border-radius: 4px; padding: 0.5em 0.8em; margin: 0.5em 0; white-space: pre-wrap; }
+  .chat-notice.error { background: #fdeceb; color: #8c231c; }
+  .chat-batch { border: 1px solid #e1e3e7; border-radius: 4px; padding: 0.5em 0.8em; margin: 0.6em 0; font-size: 13px; }
+  .chat-batch h4 { margin: 0 0 0.4em; font-size: 13px; }
+  .chat-batch ul { margin: 0.2em 0 0; padding-left: 1.4em; }
+  .chat-batch .chat-problem { color: #8c231c; }
+  .chat-batch .chat-code { font-weight: bold; }
+
   /* ---- 內容表接管的七個區塊（R-011）---- */
   .content-sheet-bar {
     display: flex;

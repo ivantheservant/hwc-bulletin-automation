@@ -86,7 +86,8 @@ function assertAuditLogEntry_(entry) {
  *   {string}
  */
 function resolveAuditLogActor_(entry) {
-  var actor = entry.actor;
+  // AI 助手自動收件：觸發器沒有登入者，記提交人（src/ChatLog.gs；其他情況一律是空字串）。
+  var actor = entry.actor || chatActorEmail_();
   if (!actor) {
     try {
       actor = Session.getActiveUser().getEmail() || '（未知用戶）';

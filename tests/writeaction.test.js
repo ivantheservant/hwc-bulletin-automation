@@ -518,7 +518,7 @@ test('G21-3 其他種類與成功時一致：還原、重設、匯入、補抓�
   // 2026-10-30：加「建立特別崇拜」（成功之後打開新建的那一期）。
   // 2026-11-04：加特別崇拜「改為另外填寫／改回跟上一個主日」（成功之後重新載入這一期）。
   assert.deepStrictEqual(reloadsWeek, ['apiBackfillRoster', 'apiCancelSpecialService', 'apiCreateSpecialService', 'apiFetchFromRoster', 'apiResetWeek',
-    'apiRestoreWeekSnapshot', 'apiRunContentImport', 'apiRunContentSheetBuild', 'apiSetSpecialContentSource']);
+    'apiRestoreWeekSnapshot', 'apiRunChatCommand', 'apiRunContentImport', 'apiRunContentSheetBuild', 'apiSetSpecialContentSource']);
   // 這六個成功處理都會叫 loadWeek()（逐個核對 Script.html 的成功路徑）。
   const js = readSrc('src/ui/Script.html');
   [['function onContentImportDone(', 'function applyBaptismPanelVisibility('],
@@ -527,6 +527,7 @@ test('G21-3 其他種類與成功時一致：還原、重設、匯入、補抓�
     ['function confirmFetchFromRoster(', 'function schedulePreviewRefresh('],
     ['function backfillRoster(', 'function wireStaticEvents('],
     ['function startCreateSpecialService(', 'function renderRosterGapBanner('],
+    ['function runChatText(', 'function toggleChatPanel('],
     ["callServer('apiRunContentSheetBuild'", 'function onContentImportDone(']].forEach(function (pair) {
     assert.ok(between(js, pair[0], pair[1]).indexOf('loadWeek(') !== -1, pair[0] + ' 成功時要重新載入主日');
   });
@@ -649,7 +650,9 @@ test('G13-10 分類：Script.html 用到的每一個 api 名稱都分了寫入�
     'apiPreviewSpecialContentSource',
     // 2026-11-03：開頁的一次呼叫（主日清單、發佈狀態、預設主日，與 apiListWeeks 同一類）；背景匯入內容表
     //    （與載入時的自動匯入同一類：有改動才寫、再做一次無害，沒有回應只講「畫面顯示的是週報現有的內容」）。
-    'apiBootstrap', 'apiAutoImportWeek'
+    'apiBootstrap', 'apiAutoImportWeek',
+    // AI 助手第一階段：核對、複製現況、最近的批次（唯讀）。
+    'apiCheckChatCommand', 'apiGetChatStatusText', 'apiListChatBatches'
   ];
   const used = {};
   (js.match(/'api[A-Z][A-Za-z]+'/g) || []).forEach(function (s) { used[s.slice(1, -1)] = true; });
@@ -670,7 +673,10 @@ test('G13-10 分類：Script.html 用到的每一個 api 名稱都分了寫入�
     // v3：季度作業區塊拿走，apiRunContentSheetInvite、apiRunCreateWeeks、apiRunQuarterContentImport 不再由填寫介面叫。
     // 2026-10-30：apiCreateSpecialService（建立特別崇拜）。
     'apiBackfillRoster', 'apiCancelSpecialService', 'apiCreateSpecialService', 'apiFetchFromRoster', 'apiResetWeek',
-    'apiRestoreWeekSnapshot', 'apiRunContentImport', 'apiRunContentSheetBuild',
+    'apiRestoreWeekSnapshot',
+    // AI 助手第一階段：〔貼上指令（AI 助手）〕的〔執行〕。
+    'apiRunChatCommand',
+    'apiRunContentImport', 'apiRunContentSheetBuild',
     'apiRunPublish', 'apiSaveWeek',
     // 2026-11-04：特別崇拜「改為另外填寫／改回跟上一個主日」。
     'apiSetSpecialContentSource'

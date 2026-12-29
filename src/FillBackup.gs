@@ -277,6 +277,9 @@ function createFillBackup_(quarterId, reason) {
  *   {string}
  */
 function currentUserEmailForBackup_() {
+  // AI 助手自動收件：記提交人（src/ChatLog.gs；其他情況一律是空字串）。
+  var acting = chatActorEmail_();
+  if (acting) return acting;
   try {
     return Session.getActiveUser().getEmail() || '（未知用戶）';
   } catch (err) {

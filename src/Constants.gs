@@ -93,7 +93,9 @@ var SHEETS = Object.freeze({
   // ---- 第二批階段 2：每週版本記錄（見 src/WeekSnapshots.gs）----
   WEEK_SNAPSHOTS: 'WeekSnapshots',
   // ---- 第二批階段 3：講員表格（Google Form）的答案記錄（見 src/SpeakerForm.gs）----
-  SPEAKER_FORM_SUBMISSIONS: 'SpeakerFormSubmissions'
+  SPEAKER_FORM_SUBMISSIONS: 'SpeakerFormSubmissions',
+  // ---- AI 助手第一階段：指令的處理紀錄（見 src/ChatLog.gs）----
+  CHAT_COMMAND_LOG: 'ChatCommandLog'
 });
 
 /**
@@ -604,6 +606,28 @@ var COLUMNS = Object.freeze({
       'TEXT', 'TEXT', 'BOOLEAN'
     ],
     textFormatColumns: ['SPEAKER_NAME', 'SCRIPTURE_REF', 'SERMON_TITLE', 'NOTES', 'DETAIL']
+  },
+
+  // AI 助手第一階段：每一批指令一行總結（`LINE_NO` 是 0），之後每行指令各一行（見 src/ChatLog.gs）。
+  // ⚠️ 不刪行：「同一批不可以執行兩次」與「還原批次」都以這張表為準。
+  // ⚠️ 確認碼不寫入這張表。
+  CHAT_COMMAND_LOG: {
+    headers: [
+      '批次', '原批次編號', '主日日期', '行號', '動作', '欄位', '原本', '內容', '原文',
+      '狀態', '系統回覆', '改動記錄', '提交人', '操作者', '檔案 ID', '檔案名稱', '內容摘要', '時間'
+    ],
+    keys: [
+      'BATCH_ID', 'SOURCE_BATCH_ID', 'SERVICE_DATE', 'LINE_NO', 'ACTION', 'FIELD', 'WAS_VALUE', 'CONTENT', 'SOURCE_TEXT',
+      'STATUS', 'REPLY', 'CHANGES_JSON', 'SUBMITTED_BY', 'OPERATOR', 'FILE_ID', 'FILE_NAME', 'CONTENT_HASH', 'UPDATED_AT'
+    ],
+    types: [
+      'TEXT', 'TEXT', 'TEXT', 'INT', 'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT',
+      'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT', 'TEXT'
+    ],
+    textFormatColumns: [
+      'BATCH_ID', 'SOURCE_BATCH_ID', 'SERVICE_DATE', 'ACTION', 'FIELD', 'WAS_VALUE', 'CONTENT', 'SOURCE_TEXT',
+      'STATUS', 'REPLY', 'CHANGES_JSON', 'SUBMITTED_BY', 'OPERATOR', 'FILE_ID', 'FILE_NAME', 'CONTENT_HASH', 'UPDATED_AT'
+    ]
   }
 
 });
@@ -839,7 +863,20 @@ var CONFIG_KEYS = Object.freeze({
   EMAIL_ALLOWLIST: 'EMAIL_ALLOWLIST',
   // R-057（2026-11-17）：每日管理員摘要電郵（觸發器失敗、星期一流程沒有執行），見 src/AdminDigest.gs。
   ADMIN_DIGEST_ENABLED: 'ADMIN_DIGEST_ENABLED',
-  ADMIN_DIGEST_EMAILS: 'ADMIN_DIGEST_EMAILS'
+  ADMIN_DIGEST_EMAILS: 'ADMIN_DIGEST_EMAILS',
+  // AI 助手第一階段：自動收件（src/ChatInbox.gs）與「週報現況」（src/ChatStatusDoc.gs）。
+  CHAT_INBOX_ENABLED: 'CHAT_INBOX_ENABLED',
+  CHAT_INBOX_FOLDER_ID: 'CHAT_INBOX_FOLDER_ID',
+  CHAT_INBOX_FOLDER_NAME: 'CHAT_INBOX_FOLDER_NAME',
+  CHAT_INBOX_FILE_PREFIX: 'CHAT_INBOX_FILE_PREFIX',
+  CHAT_INBOX_LOOKBACK_HOURS: 'CHAT_INBOX_LOOKBACK_HOURS',
+  CHAT_INBOX_INTERVAL_MINUTES: 'CHAT_INBOX_INTERVAL_MINUTES',
+  CHAT_TIME_BUDGET_SEC: 'CHAT_TIME_BUDGET_SEC',
+  CHAT_STATUS_DOC_ID: 'CHAT_STATUS_DOC_ID',
+  CHAT_STATUS_DOC_NAME: 'CHAT_STATUS_DOC_NAME',
+  CHAT_STATUS_PAST_WEEKS: 'CHAT_STATUS_PAST_WEEKS',
+  CHAT_STATUS_FUTURE_WEEKS: 'CHAT_STATUS_FUTURE_WEEKS',
+  CHAT_STATUS_MAX_CHARS: 'CHAT_STATUS_MAX_CHARS'
 });
 
 // =====================================================================
@@ -1098,7 +1135,20 @@ var DEFAULTS = Object.freeze([
   { key: CONFIG_KEYS.EMAIL_ALLOWLIST, value: '', note: '所有寄出的電郵只會寄給這個名單內的地址；留空＝不限制。DRY_RUN 仍然是總開關' },
   // ---- 2026-11-17（R-057）----
   { key: CONFIG_KEYS.ADMIN_DIGEST_ENABLED, value: 'TRUE', note: 'R-057：每日管理員摘要電郵（觸發器失敗、星期一流程沒有執行）。有事項才寄，沒有就不寄；DRY_RUN=TRUE 時不寄，只寫 SendLog。FALSE＝不寄' },
-  { key: CONFIG_KEYS.ADMIN_DIGEST_EMAILS, value: '', note: 'R-057：管理員摘要的收件人（逗號分隔）。留空＝Recipients 內 ADMIN 與 IT 組生效的收件人；兩組都沒有人就寄給本系統帳戶。仍然受 EMAIL_ALLOWLIST 限制' }
+  { key: CONFIG_KEYS.ADMIN_DIGEST_EMAILS, value: '', note: 'R-057：管理員摘要的收件人（逗號分隔）。留空＝Recipients 內 ADMIN 與 IT 組生效的收件人；兩組都沒有人就寄給本系統帳戶。仍然受 EMAIL_ALLOWLIST 限制' },
+  // ---- AI 助手第一階段 ----
+  { key: CONFIG_KEYS.CHAT_INBOX_ENABLED, value: 'FALSE', note: 'AI 助手自動收件：TRUE＝開啟。請用填寫介面〔貼上指令（AI 助手）〕內的〔開啟自動收件〕和〔關閉自動收件〕，不要直接改這一格（直接改不會安裝或移除定時檢查）' },
+  { key: CONFIG_KEYS.CHAT_INBOX_FOLDER_ID, value: '', note: 'AI 助手：交收資料夾的 ID。由〔建立交收資料夾〕填寫' },
+  { key: CONFIG_KEYS.CHAT_INBOX_FOLDER_NAME, value: '週報交收', note: 'AI 助手：交收資料夾的名稱（要和 Gemini Skill 寫的相同；不可以用職事表系統的名稱）' },
+  { key: CONFIG_KEYS.CHAT_INBOX_FILE_PREFIX, value: '週報指令', note: 'AI 助手：只讀檔名以這幾個字開頭的檔案（要和 Gemini Skill 寫的相同；不可以用職事表系統的名稱）' },
+  { key: CONFIG_KEYS.CHAT_INBOX_LOOKBACK_HOURS, value: '48', note: 'AI 助手：只讀多少小時之內建立的檔案' },
+  { key: CONFIG_KEYS.CHAT_INBOX_INTERVAL_MINUTES, value: '5', note: 'AI 助手：每多少分鐘檢查一次收件，只可以是 5、10、15 或 30。改了之後要關閉再開啟自動收件' },
+  { key: CONFIG_KEYS.CHAT_TIME_BUDGET_SEC, value: '180', note: 'AI 助手：一次執行用了多少秒之後，不再開始新的工作，留待下一次繼續（最多 240）' },
+  { key: CONFIG_KEYS.CHAT_STATUS_DOC_ID, value: '', note: 'AI 助手：「週報現況」文件的 ID。由系統填寫，每次都更新同一份文件' },
+  { key: CONFIG_KEYS.CHAT_STATUS_DOC_NAME, value: '週報現況', note: 'AI 助手：給 Gemini 閱讀的現況文件名稱（要和 Gemini Skill 寫的相同）' },
+  { key: CONFIG_KEYS.CHAT_STATUS_PAST_WEEKS, value: '2', note: 'AI 助手：「週報現況」列出最近多少個已過的主日' },
+  { key: CONFIG_KEYS.CHAT_STATUS_FUTURE_WEEKS, value: '6', note: 'AI 助手：「週報現況」列出未來多少個主日' },
+  { key: CONFIG_KEYS.CHAT_STATUS_MAX_CHARS, value: '12000', note: 'AI 助手：「週報現況」最多多少字（最多 12000；教會的免費 Gemini 每個對話容量有限）' }
 ]);
 
 // =====================================================================
