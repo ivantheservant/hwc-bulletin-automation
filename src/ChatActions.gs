@@ -536,7 +536,12 @@ function planChatRestoreVersion_(plan, row) {
 function runChatRestoreVersion_(plan, rows) {
   var result = restoreWeekSnapshotFromWebApp_({ isoDate: plan.isoDate, snapshotId: rows[0].versionId, lastSavedAt: chatSaveToken_(plan.isoDate) });
   rows[0].status = CHAT_STATUS_.DONE;
-  rows[0].reply = result.message.text + chatUndoNote_(result.safetySnapshotId);
+  rows[0].reply = chatPlainNotice_(result.message.text) + chatUndoNote_(result.safetySnapshotId);
+}
+
+/** 用途：填寫介面的結果訊息，略去括號內的英文技術訊息（例如 Google 逾時）。純函式。 */
+function chatPlainNotice_(text) {
+  return String(text).replace(/[：:]\s*[A-Za-z][ -~]{14,}(?=）)/g, '');
 }
 
 /** 用途：「還原到這個動作之前」要用的版本編號。純函式。 */
@@ -561,7 +566,7 @@ function planChatReset_(plan, row) {
 function runChatReset_(plan, rows) {
   var result = resetWeekFromWebApp_(plan.isoDate, chatSaveToken_(plan.isoDate));
   rows[0].status = CHAT_STATUS_.DONE;
-  rows[0].reply = ((result.message && result.message.text) || '已重設這一週') + chatUndoNote_(result.safetySnapshotId);
+  rows[0].reply = chatPlainNotice_((result.message && result.message.text) || '已重設這一週') + chatUndoNote_(result.safetySnapshotId);
 }
 
 // =====================================================================

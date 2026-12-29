@@ -75,6 +75,8 @@ function checkChatConfirm_(isoDate, action, email, code, impact) {
     return { ok: false, reason: '確認碼不正確，沒有執行', reissue: false };
   }
   deleteTimedScriptProperty_(key);
+  // 刪不到就不執行，否則同一個確認碼可以再用一次。
+  if (readChatConfirm_(isoDate, action, email)) return { ok: false, reason: '系統暫時記不到這個確認碼已經用過，所以沒有執行；請稍後用新的批次編號再提交', reissue: false };
   return { ok: true, reason: '', reissue: false };
 }
 
@@ -83,12 +85,13 @@ function checkChatConfirm_(isoDate, action, email, code, impact) {
  * Args:
  *   isoDate {string}　action {string}　email {string}　impact {string}
  * Returns:
- *   {string}
+ *   {string} 空字串＝存不到，不可以用。
  */
 function issueChatConfirm_(isoDate, action, email, impact) {
   var code = String(1000 + Math.floor(Math.random() * 9000));
   writeTimedScriptProperty_(chatConfirmKey_(isoDate, action, email), JSON.stringify({ code: code, impact: impact, tries: 0 }));
-  return code;
+  var saved = readChatConfirm_(isoDate, action, email);
+  return saved && saved.code === code ? code : '';
 }
 
 /**
@@ -169,19 +172,90 @@ function runChatBatchSteps_(plan, ctx) {
         }
       } catch (err) {
         var message = enrichAuthError_(err);
-        rows.forEach(function (r) {
-          if (r.status !== S.RUNNING) return;
-          r.status = S.FAILED;
-          r.reply = '執行失敗：' + message.replace(/\s*\n\s*/g, ' ');
-        });
+        explainChatFailure_(plan, rows.filter(function (r) { return r.status === S.RUNNING; }), err);
         appendErrorLog_({ source: ERROR_LOG_SOURCE.SERVER, functionName: 'runChatBatchSteps_', errorCode: (err && err.code) || 'CHAT_STEP_FAILED',
           message: 'AI 助手批次 ' + plan.logId + '（' + plan.isoDate + '）執行失敗：' + message, detail: buildErrorDetail_(err) });
       }
     }
     rows.forEach(function (r) {
-      updateChatLogRow_(r.rowNo, { STATUS: r.status, REPLY: hideChatCodes_(r.reply), CHANGES_JSON: chatChangesJson_(r.logged) });
+      noteChatLogRow_(plan, r.rowNo, { STATUS: r.status, REPLY: hideChatCodes_(r.reply), CHANGES_JSON: chatChangesJson_(r.logged) });
     });
   });
+}
+
+/**
+ * 用途：更新紀錄的一行；寫不到就再試一次，仍然不行就記在 `plan.logProblem`，不拋錯。
+ *   ⚠️ 這時週報可能已經更改，所以不可以因為紀錄寫不到就只回覆一句錯誤，令人以為沒有做過。
+ * Args:
+ *   plan {Object}　rowNo {number}　values {Object}
+ * Returns:
+ *   {void}
+ */
+function noteChatLogRow_(plan, rowNo, values) {
+  for (var i = 0; i < 2; i++) {
+    try { updateChatLogRow_(rowNo, values); return; } catch (err) { /* 再試一次 */ }
+  }
+  plan.logProblem = true;
+}
+
+/** 用途：錯誤 → 給同工看的原因；技術內容只留在 ErrorLog。純函式。 */
+function chatReasonText_(err) {
+  var message = enrichAuthError_(err).replace(/\s*\n\s*/g, ' ');
+  return /[\u4e00-\u9fff]/.test(message) ? message : 'Google 服務暫時沒有回應，或者出現未知的問題';
+}
+
+/**
+ * 用途：一個步驟中途出錯：逐行寫明有沒有寫入，以及下一步。經儲存寫入的行會讀回核對；其他動作不能逐項核對，就寫明怎樣查。
+ * Args:
+ *   plan {Object}　rows {Object[]} 仍然是「執行中」的行。　err {Error}
+ * Returns:
+ *   {void} 已經寫入的行會記下改動，令「還原批次」可以還原。
+ */
+function explainChatFailure_(plan, rows, err) {
+  var A = CHAT_ACTIONS_;
+  var again = '請稍後用新的批次編號再提交';
+  var reason = chatReasonText_(err);
+  rows.forEach(function (r) {
+    r.status = CHAT_STATUS_.FAILED;
+    var after = '';
+    if (chatActionSpecs_()[r.action].save && r.change) {
+      var written = isChatChangeWritten_(plan.isoDate, r.change);
+      if (written) r.logged = [r.change.first && r.change.first !== r.no ? { type: 'WITH', no: r.change.first } : chatChangeRecord_(r.change, '')];
+      after = written === null ? '未能核對有沒有寫入，請先用「' + A.QUERY_WEEK + '」查看，再決定要不要提交'
+        : (written ? '這一項已經寫入週報，不用再提交；要取消可以用「' + A.RESTORE + '」' : '這一項沒有寫入；' + again);
+    } else if (r.action === A.PUBLISH || r.action === A.SEND) {
+      after = '可能已經發佈或者寄出一部分。不要立即再提交，請先用「' + A.QUERY_PUBLISH + '」和寄送紀錄核對';
+    } else if (r.action === A.FILE || r.action === A.MAIL) {
+      after = '週報內容沒有更改；' + again;
+    } else {
+      after = '可能已經做了一部分。請先用「' + A.QUERY_WEEK + '」核對；更改之前的內容在「' + A.QUERY_VERSIONS + '」';
+    }
+    r.reply = '執行失敗：' + reason + '。' + after;
+  });
+}
+
+/**
+ * 用途：一項改動現在是不是已經在工作表。只讀，不拋錯。
+ * Args:
+ *   isoDate {string}　change {Object} 欄位或事奉人員的改動。
+ * Returns:
+ *   {?boolean} `null`＝讀不到。
+ */
+function isChatChangeWritten_(isoDate, change) {
+  try {
+    forgetReadSheetMemo_();
+    if (change.duty) return chatActiveOverride_(change.isoDate, change.postId, change.slotIndex) === change.after;
+    var now = findBulletinWeekRow_(readSheet_(SHEETS.BULLETIN_WEEKS), isoDate);
+    return now ? chatValueText_(now[change.key]) === chatValueText_(change.after) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+/** 用途：一項改動 → 紀錄用的格式（還原批次用）。純函式。 */
+function chatChangeRecord_(c, snapshotId) {
+  return c.duty ? { type: 'DUTY', isoDate: c.isoDate, postId: c.postId, slotIndex: c.slotIndex, label: c.slotName, before: c.before, after: c.after }
+    : { type: 'FIELD', key: c.key, before: c.before, after: c.after, snapshotId: snapshotId };
 }
 
 /**
@@ -195,8 +269,13 @@ function passChatConfirm_(plan, row, ctx) {
   var check = row.code ? checkChatConfirm_(plan.isoDate, row.action, ctx.email, row.code, row.impact) : { ok: false, reason: '', reissue: true };
   if (check.ok) return true;
   row.status = check.reissue ? CHAT_STATUS_.WAITING : CHAT_STATUS_.BAD;
-  if (check.reissue) row.confirmCode = issueChatConfirm_(plan.isoDate, row.action, ctx.email, row.impact);
   row.reply = check.reason || '仍未執行。請看清楚以下影響；確認碼見畫面或電郵';
+  if (!check.reissue) return false;
+  row.confirmCode = issueChatConfirm_(plan.isoDate, row.action, ctx.email, row.impact);
+  if (!row.confirmCode) {
+    row.status = CHAT_STATUS_.FAILED;
+    row.reply = '沒有執行：系統暫時存不到確認碼。請稍後用新的批次編號再提交';
+  }
   return false;
 }
 
@@ -212,10 +291,14 @@ function closeChatBatch_(plan) {
   var done = plan.rows.filter(function (r) { return r.status === CHAT_STATUS_.DONE; }).length;
   plan.status = status;
   plan.summary = '共 ' + plan.rows.length + ' 行；' + countChatStatuses_(plan.rows);
-  updateChatLogRow_(plan.headRowNo, { STATUS: status, REPLY: plan.summary });
+  noteChatLogRow_(plan, plan.headRowNo, { STATUS: status, REPLY: plan.summary });
   if (done > 0) {
-    appendAuditLog_({ action: 'CHAT_COMMAND_EXECUTED', sheetName: SHEETS.CHAT_COMMAND_LOG, rowKey: plan.isoDate + '#' + plan.logId,
-      newValue: '執行 ' + done + ' 行', notes: 'AI 助手指令；逐格改動由各個儲存函式另外記錄。' });
+    try {
+      appendAuditLog_({ action: 'CHAT_COMMAND_EXECUTED', sheetName: SHEETS.CHAT_COMMAND_LOG, rowKey: plan.isoDate + '#' + plan.logId,
+        newValue: '執行 ' + done + ' 行', notes: 'AI 助手指令；逐格改動由各個儲存函式另外記錄。' });
+    } catch (err) {
+      plan.logProblem = true;
+    }
   }
   return status;
 }
@@ -297,13 +380,8 @@ function runChatSave_(plan, rows) {
   var saved = saveChatFields_(plan.isoDate, fields, duties);
   rows.forEach(function (r) {
     var c = r.change;
-    if (c.duty) {
-      r.logged = [{ type: 'DUTY', isoDate: c.isoDate, postId: c.postId, slotIndex: c.slotIndex, label: c.slotName, before: c.before, after: c.after }];
-    } else if (c.first && c.first !== r.no) {
-      r.logged = [{ type: 'WITH', no: c.first }];             // 幾行合併成一個值：只在第一行記錄。
-    } else {
-      r.logged = [{ type: 'FIELD', key: c.key, before: c.before, after: c.after, snapshotId: saved.snapshotId }];
-    }
+    // 幾行合併成一個值：只在第一行記錄。
+    r.logged = [c.first && c.first !== r.no ? { type: 'WITH', no: c.first } : chatChangeRecord_(c, saved.snapshotId)];
     var failed = saved.wrong[c.duty ? chatDutyKey_(c) : c.key];
     r.status = failed ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;
     if (failed) r.reply = (c.slotName || c.label) + '：儲存之後核對，內容和指令不同，請在填寫介面查看';
@@ -422,9 +500,14 @@ function runChatPaste_(text, fingerprint) {
   var started = new Date().getTime();
   var email = getCallerEmail_();
   return withScriptLock_('apiRunChatCommand', SAVE_LOCK_WAIT_MS_, function () {
-    forgetReadSheetMemo_();
-    clearConfigCache_();
-    var planned = planChatText_(text);
+    var planned;
+    try {
+      forgetReadSheetMemo_();
+      clearConfigCache_();
+      planned = planChatText_(text);
+    } catch (err) {
+      throw chatNotRunError_(err);
+    }
     if (planned.batches.length === 0) throw new Error('找不到指令。請由「#指令」複製到「#完」，再貼一次。');
     if (chatPlanFingerprint_(planned) !== fingerprint) {
       var changed = new Error('核對之後，指令或者週報的資料有改動，所以沒有執行。請重新按〔核對〕，看過結果再執行。');
@@ -434,7 +517,9 @@ function runChatPaste_(text, fingerprint) {
     var ctx = { email: email, late: function () { return new Date().getTime() - started > chatTimeBudgetMs_(); } };
     var ran = 0;
     var notes = [];
-    planned.batches.forEach(function (batch, i) {
+    // 拿到鎖而仍然見到「執行中」，即是以前有一批中途停止：標明「中斷」，不會重做。
+    try { closeBrokenChatBatches_(null, { handled: 0 }); } catch (err) { /* 下一次再處理 */ }
+    planned.batches.forEach(function (batch, i) { try {
       if (batch.error) return;
       var plan = batch;
       if (i > 0) {
@@ -450,14 +535,21 @@ function runChatPaste_(text, fingerprint) {
           if (r.status !== CHAT_STATUS_.PARTIAL) return;
           r.status = CHAT_STATUS_.STOPPED;
           r.reply = '這次時間不夠，未執行；請用新的批次編號再提交這一行';
-          updateChatLogRow_(r.rowNo, { STATUS: r.status, REPLY: r.reply });
+          noteChatLogRow_(plan, r.rowNo, { STATUS: r.status, REPLY: r.reply });
         });
         status = closeChatBatch_(plan);
       }
       ran++;
       var mail = sendChatResultMail_(email, plan, status, '');
       if (!mail.sent) notes.push('批次 ' + plan.logId + ' 的結果電郵沒有寄出：' + mail.message);
-    });
+      if (plan.logProblem) notes.push('批次 ' + plan.logId + ' 的紀錄未能完整寫入，〔最近的批次〕可能顯示「中斷」；結果以這一頁為準');
+    } catch (err) {
+      // 執行的錯誤已經逐行處理；這裏是開始之前出錯，這一批未做過任何事，前面各批的結果照樣列出。
+      planned.batches[i].error = 'Google 服務出錯，這一批沒有執行，前面各批不受影響；請稍後用新的批次編號再提交';
+      planned.batches[i].rows.forEach(function (r) { r.status = CHAT_STATUS_.STOPPED; });
+      appendErrorLog_({ source: ERROR_LOG_SOURCE.SERVER, functionName: 'runChatPaste_', errorCode: 'CHAT_BATCH_FAILED',
+        message: 'AI 助手批次 ' + planned.batches[i].id + ' 未能開始：' + ((err && err.message) ? err.message : String(err)), detail: buildErrorDetail_(err) });
+    } });
     markChatStatusDirty_();
     var out = describeChatPlan_(planned, false);
     out.message = ran === 0 ? '沒有執行任何指令。' : planned.batches.filter(function (b) { return b.status; }).map(function (b) {
@@ -468,6 +560,20 @@ function runChatPaste_(text, fingerprint) {
   }, function () {
     throw buildLockTimeoutError_(SAVE_LOCK_WAIT_MS_, '指令仍在畫面上，請稍等再按〔執行〕。');
   });
+}
+
+/**
+ * 用途：開始執行之前出錯：寫明未執行任何指令，以及下一步。授權問題照原來的訊息。
+ * Args:
+ *   err {Error}
+ * Returns:
+ *   {Error} `code:'CHAT_NOT_RUN'`；技術內容由 `withApiResult_()` 記入 ErrorLog。
+ */
+function chatNotRunError_(err) {
+  var out = new Error('沒有執行任何指令，週報沒有更改。原因：' + chatReasonText_(err) + '。請稍後再按〔核對〕。');
+  out.code = 'CHAT_NOT_RUN';
+  if (err && err.stack) out.stack = err.stack;              // ErrorLog 的詳情要看得到原來的錯誤。
+  return out;
 }
 
 /**

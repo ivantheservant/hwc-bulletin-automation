@@ -114,7 +114,7 @@ function chatResultLines_(plan, options) {
  */
 function sendChatResultMail_(email, plan, status, fileName) {
   var body = chatResultLines_(plan, { fileName: fileName, withCode: true }).concat(['',
-    '不合格或沒有執行的項目，請改正之後用新的批次編號再提交。未列為「已執行」的項目，沒有改動週報。',
+    '不合格或沒有執行的項目，請改正之後用新的批次編號再提交。「失敗」的項目可能已經寫入一部分，請照該行的說明處理；其餘未列為「已執行」的項目，沒有改動週報。',
     '這封電郵只寄給提交人，請不要把確認碼轉交其他人。']).join('\n');
   return sendChatSelfMail_(email, congregationName_() + '週報 AI 助手：' + (plan.isoDate || '主日不正確') + ' 批次 ' + plan.logId + '　' + status, body);
 }

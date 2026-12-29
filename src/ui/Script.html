@@ -5278,7 +5278,13 @@
       }
       onData(resp.data || {});
       refreshChatButtons();
-    }, { busyText: busyText, onError: function (message) { finish(); showChatNotice(message, true); } });
+    }, { busyText: busyText, onError: function (message) {
+      var ran = fnName === 'apiRunChatCommand';
+      // 沒有收到回應，不等於沒有執行：要先看紀錄，重新核對之後才可以再按〔執行〕。
+      if (ran) chatPanel.fingerprint = '';
+      finish();
+      showChatNotice(message + (ran ? '\n指令可能已經執行。請先按〔最近的批次〕查看；沒有紀錄，才再按〔核對〕和〔執行〕。同一批不會執行兩次。' : ''), true);
+    } });
   }
 
   /**

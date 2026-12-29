@@ -138,6 +138,41 @@ test('F-4 伺服器拒絕：在面板顯示原因，舊的核對結果作廢；�
   assert.strictEqual(ui.get('chatDialogBackdrop').classList.contains('hidden'), true);
 });
 
+test('F-7 執行期間網絡中斷：寫明可能已經執行、先看〔最近的批次〕；要重新核對才可以再執行；讀取失敗就不用', function () {
+  const ui = makeUi();
+  ui.type('#指令');
+  ui.click('chatCheckBtn');
+  ui.reply(CHECKED);
+  ui.click('chatRunBtn');
+  assert.strictEqual(ui.calls[1].fn, 'apiRunChatCommand');
+  ui.calls[1].options.onError('沒有收到伺服器的回應');
+  assert.ok(/沒有收到伺服器的回應\n指令可能已經執行。請先按〔最近的批次〕查看/.test(ui.get('chatNotice').textContent), ui.get('chatNotice').textContent);
+  assert.strictEqual(ui.get('chatRunBtn').disabled, true);
+  assert.strictEqual(ui.get('chatRecentBtn').disabled, false);
+  ui.click('chatCheckBtn');
+  ui.reply(CHECKED);
+  assert.strictEqual(ui.get('chatRunBtn').disabled, false);
+  ui.click('chatRecentBtn');
+  ui.calls[ui.calls.length - 1].options.onError('讀取失敗');
+  assert.strictEqual(ui.get('chatNotice').textContent, '讀取失敗');
+  assert.strictEqual(ui.get('chatRunBtn').disabled, false, '讀取失敗不影響已經核對的指令');
+});
+
+test('F-8 每一個介面檔案的程式，整份都通過語法核對（其他測試只抽取片段，看不到整份的語法錯誤）', function () {
+  const dir = path.join(__dirname, '..', 'src', 'ui');
+  let count = 0;
+  fs.readdirSync(dir).filter(function (f) { return /\.html$/.test(f); }).forEach(function (f) {
+    const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+    const text = readUi(f);
+    let m;
+    while ((m = re.exec(text))) {
+      assert.doesNotThrow(function () { new vm.Script(m[1].replace(/<\?[\s\S]*?\?>/g, 'null'), { filename: f }); }, f);
+      count++;
+    }
+  });
+  assert.ok(count >= 1);
+});
+
 test('F-5 複製現況、最近的批次', function () {
   const ui = makeUi();
   ui.click('chatCopyStatusBtn');

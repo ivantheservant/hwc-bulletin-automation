@@ -112,7 +112,7 @@ function runChatInboxCheck_(options) {
   var names = readChatNames_();
   var folder = requireChatFolder_();
   var state = readChatInboxState_();
-  var work = { started: started, handled: 0, late: 0, names: names,
+  var work = { started: started, handled: 0, late: 0, failed: [], names: names,
     isLate: function () { return new Date().getTime() - started > chatTimeBudgetMs_(); } };
 
   var files = listChatInboxFiles_(folder.id, names, readChatInboxConfig_().hours);
@@ -130,7 +130,12 @@ function runChatInboxCheck_(options) {
       closeBrokenChatBatches_(files, work);
       ready.forEach(function (f) {
         if (work.isLate()) { work.late++; return; }
-        if (processChatInboxFile_(f, work)) state.seen[f.id] = f.modifiedTime; else work.late++;
+        try {
+          if (processChatInboxFile_(f, work)) state.seen[f.id] = f.modifiedTime; else work.late++;
+        } catch (err) {
+          // 一個檔案出錯，不可以令其他檔案亦處理不到。
+          failChatInboxFile_(f, err, work, state);
+        }
       });
     }, function () { busy = true; });
   }
@@ -139,10 +144,35 @@ function runChatInboxCheck_(options) {
   var seen = {};
   files.filter(function (f) { return state.seen[f.id]; }).slice(-CHAT_INBOX_SEEN_MAX_).forEach(function (f) { seen[f.id] = state.seen[f.id]; });
   var text = busy ? '有另一個動作正在進行，下一次再檢查'
-    : (work.handled ? '處理了 ' + work.handled + ' 批' : (todo.length ? '未有處理任何指令' : '沒有新的指令'))
-      + (work.late ? '；時間不夠，有 ' + work.late + ' 個檔案下一次再處理' : '') + chatInboxWaitText_(todo.filter(function (f) { return f.wait; }));
+    : (work.handled ? '處理了 ' + work.handled + ' 批' : (todo.length ? '未有處理任何指令' : '沒有新的指令（只看 ' + readChatInboxConfig_().hours + ' 小時內建立的檔案）'))
+      + (work.late ? '；時間不夠，有 ' + work.late + ' 個檔案下一次再處理' : '') + chatInboxWaitText_(todo.filter(function (f) { return f.wait; }).concat(work.failed));
   writeChatInboxState_({ at: started, text: text, seen: seen });
   return { text: text, handled: work.handled };
+}
+
+/**
+ * 用途：處理一個檔案時出錯：下一次再試，寫明原因；檔案已等了 30 分鐘仍然出錯，就不再試，並通知擁有人。不拋錯。
+ *   已經開始執行的一批不會重做：下一次檢查會標明「中斷」。
+ * Args:
+ *   file {Object}　err {Error}　work {Object}　state {Object} `readChatInboxState_()`。
+ * Returns:
+ *   {void}
+ */
+function failChatInboxFile_(file, err, work, state) {
+  var reason = chatReasonText_(err);
+  file.waitReason = '處理時出錯：' + reason;
+  work.failed.push(file);
+  // 每 5 分鐘檢查一次：同一個原因只在第一次寫 ErrorLog。
+  if (state.text.indexOf(reason) === -1) appendErrorLog_({ source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'processChatInboxFile_', errorCode: (err && err.code) || 'CHAT_FILE_FAILED',
+    message: 'AI 助手處理指令檔案時出錯：' + ((err && err.message) ? err.message : String(err)), detail: buildErrorDetail_(err) });
+  if (work.started - new Date(file.modifiedTime).getTime() <= CHAT_INBOX_WAIT_MS_) return;
+  try {
+    file.stop = '系統處理這個檔案時一再出錯：' + reason;
+    stopChatInboxFile_(file, work);
+    state.seen[file.id] = file.modifiedTime;
+  } catch (stopErr) {
+    // 紀錄亦寫不到：下一次再試。
+  }
 }
 
 /** 用途：未處理的檔案：逐個寫明檔名和原因（最多三個）。純函式。 */
@@ -332,22 +362,22 @@ function stopChatInboxFile_(file, work) {
  * 用途：結果電郵寄不到就寫在總結行，令〔最近的批次〕看得到。
  */
 function noteChatMailFailure_(rowNo, reply, mail) {
-  if (!mail.sent) updateChatLogRow_(rowNo, { REPLY: String(reply || '') + '（結果電郵沒有寄出：' + mail.message + '）' });
+  if (!mail.sent) noteChatLogRow_({}, rowNo, { REPLY: String(reply || '') + '（結果電郵沒有寄出：' + mail.message + '）' });
 }
 
 /**
  * 用途：處理停在一半的批次。拿到鎖而仍然見到「執行中」，即是上一次中途停止：不重做，標明「中斷」並通知提交人。
  *   「未完成」而檔案已經不在檢查範圍（刪除了、過了 48 小時）亦一樣。
  * Args:
- *   files {Object[]} 這次列出的檔案。　work {Object}
+ *   files {?Object[]} 這次列出的檔案；`null`＝不是由收件呼叫，只處理「執行中」，不理會等候下次繼續的批次。　work {Object}
  * Returns:
  *   {void}
  */
 function closeBrokenChatBatches_(files, work) {
-  var ids = files.map(function (f) { return f.id; });
+  var ids = (files || []).map(function (f) { return f.id; });
   var log = readChatLog_();
   chatLogHeads_(log).filter(function (h) {
-    return h.STATUS === CHAT_STATUS_.RUNNING || (h.STATUS === CHAT_STATUS_.PARTIAL && ids.indexOf(h.FILE_ID) === -1);
+    return h.STATUS === CHAT_STATUS_.RUNNING || (files && h.STATUS === CHAT_STATUS_.PARTIAL && ids.indexOf(h.FILE_ID) === -1);
   }).forEach(function (h) {
     var note = h.STATUS === CHAT_STATUS_.RUNNING
       ? '執行到一半停止，多數是超過單次執行的時間上限；已做的部分沒有還原，系統亦不會自動重做。請在填寫介面核對'

@@ -132,7 +132,9 @@ function planChatBatch_(batch, log, options) {
     out.hash = chatBatchHash_(batch);
     var twin = resume ? null : findChatTwin_(log, batch, out.hash);
     if (twin) {
-      out.error = '這一批已經在 ' + twin.UPDATED_AT + ' 處理過（批次 ' + twin.BATCH_ID + '，' + twin.STATUS + '），沒有再執行。真的要再做一次，請用新的批次編號';
+      out.error = twin.STATUS === CHAT_STATUS_.RUNNING || twin.STATUS === CHAT_STATUS_.BROKEN
+        ? '這一批在 ' + twin.UPDATED_AT + ' 已經開始執行（批次 ' + twin.BATCH_ID + '），但未完成，可能已經做了一部分，所以沒有再執行。請先用「' + CHAT_ACTIONS_.QUERY_WEEK + '」核對，未做的才用新的批次編號再提交'
+        : '這一批已經在 ' + twin.UPDATED_AT + ' 處理過（批次 ' + twin.BATCH_ID + '，' + twin.STATUS + '），沒有再執行。真的要再做一次，請用新的批次編號';
     }
   }
   if (!out.error) {
@@ -191,14 +193,22 @@ function planChatRow_(plan, row, log, options) {
     if (!code) { badChatRow_(row, '「確認碼=」要寫 4 個數字；第一次提交不用寫'); return; }
     row.code = code[1];
   }
-  if (!spec.query) { spec.plan(plan, row, log); return; }
+  if (!spec.query) {
+    // 一行核對時出錯（例如 Google 逾時），不可以令其他行亦做不到。
+    try { spec.plan(plan, row, log); } catch (err) {
+      row.change = null;
+      row.op = null;
+      badChatRow_(row, '核對時出錯，這一行沒有執行：' + chatReasonText_(err) + '。請稍後再提交');
+    }
+    return;
+  }
   row.status = CHAT_STATUS_.ANSWER;
   row.reply = '結果見下面';
   if (options.answerQueries === false) return;
   try {
     row.lines = answerChatQuery_(plan.isoDate, row.action);
   } catch (err) {
-    badChatRow_(row, '查詢失敗：' + enrichAuthError_(err));
+    badChatRow_(row, '查詢失敗：' + chatReasonText_(err) + '。請稍後再試');
   }
 }
 
@@ -328,13 +338,24 @@ function planChatRestore_(plan, row, log) {
   var same = 0;
   var labels = webAppWeekFieldLabels_();
   target.slice().reverse().forEach(function (r) {
-    if (r.STATUS !== CHAT_STATUS_.DONE) return;
+    if (r.STATUS === CHAT_STATUS_.BROKEN) {
+      lines.push('不會還原｜第 ' + r.LINE_NO + ' 行：執行到一半停止，沒有完整記錄；請用「' + CHAT_ACTIONS_.QUERY_VERSIONS + '」和「' + CHAT_ACTIONS_.RESTORE_VERSION + '」處理');
+      return;
+    }
+    // 「失敗」而有改動記錄，即是出錯之前已經寫入。
+    if (r.STATUS !== CHAT_STATUS_.DONE && !(r.STATUS === CHAT_STATUS_.FAILED && r.CHANGES_JSON)) return;
     var head = '第 ' + r.LINE_NO + ' 行：';
     if (r.ACTION === CHAT_ACTIONS_.MAIL || r.ACTION === CHAT_ACTIONS_.SEND) { lines.push('不會還原｜' + head + '電郵已經寄出，不可以收回'); return; }
     if (r.ACTION === CHAT_ACTIONS_.PUBLISH) { lines.push('不會還原｜' + head + '已經發佈，不可以收回；請再發佈正確的版本'); return; }
     if (r.ACTION === CHAT_ACTIONS_.FILE) { lines.push('不會還原｜' + head + '只是製作檔案，沒有改動週報'); return; }
     if (!r.CHANGES_JSON) { lines.push('不會還原｜' + head + '沒有改動記錄，請在填寫介面的「版本記錄」處理'); return; }
-    JSON.parse(r.CHANGES_JSON).forEach(function (c) {
+    var changes = null;
+    try { changes = JSON.parse(r.CHANGES_JSON); } catch (err) { changes = null; }
+    var readable = Array.isArray(changes) && changes.every(function (c) {
+      return c && (c.type === 'WITH' || (c.type === 'FIELD' && labels[c.key]) || (c.type === 'DUTY' && c.postId));
+    });
+    if (!readable) { lines.push('不會還原｜' + head + '改動記錄讀不到，請在填寫介面的「版本記錄」處理'); return; }
+    changes.forEach(function (c) {
       if (c.type === 'WITH') return;                       // 和同一批另一行一併記錄。
       if (c.type === 'FIELD') {
         var label = labels[c.key] || c.key;
