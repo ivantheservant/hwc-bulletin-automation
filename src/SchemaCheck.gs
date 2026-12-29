@@ -30,6 +30,7 @@ function checkSheetSchema_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var missingSheets = [];
   var missingColumns = [];
+  var changedSheets = [];
   // 2026-11-03（載入慢：開頁的 doGet 要十多秒）：一次取全部分頁，不逐張 getSheetByName()。
   var byName = null;
   if (typeof ss.getSheets === 'function') {
@@ -48,6 +49,11 @@ function checkSheetSchema_() {
     var mismatchedKeys = findMismatchedColumnKeys_(sheet, COLUMNS[sheetId]);
     if (mismatchedKeys.length > 0) {
       missingColumns.push({ sheet: name, keys: mismatchedKeys });
+      // 獨立審查 A-10：欄位被改動過和只欠尾部欄位，要做的事不同。
+      var check = compareSheetKeys_(sheet, COLUMNS[sheetId]);
+      if (check.status === 'CHANGED') {
+        changedSheets.push({ sheetName: name, column: check.column, expected: check.expected, actual: check.actual });
+      }
     }
   });
 
@@ -57,8 +63,22 @@ function checkSheetSchema_() {
     ok: missingConfigKeys.length === 0 && missingSheets.length === 0 && missingColumns.length === 0,
     missingConfigKeys: missingConfigKeys,
     missingSheets: missingSheets,
-    missingColumns: missingColumns
+    missingColumns: missingColumns,
+    changedSheets: changedSheets
   };
+}
+
+/**
+ * 用途：結構對不上時要做甚麼。有工作表的欄位被改動過就不可以叫人按「初始化工作表」。
+ * Args: result {Object} `checkSheetSchema_()` 的回傳值。
+ * Returns:
+ *   {string}
+ */
+function buildSchemaFixAdvice_(result) {
+  if (result.ok) return '';
+  var changed = (result.changedSheets || []).map(function (c) { return '「' + c.sheetName + '」'; });
+  if (changed.length === 0) return '請先在試算表按「週報系統 ▸ 初始化工作表」。';
+  return '工作表' + changed.join('、') + '的欄位被改動過，請用版本記錄還原，不要按「初始化工作表」。';
 }
 
 /**
@@ -163,6 +183,7 @@ function buildSchemaMismatchSummary_(result) {
   result.missingColumns.forEach(function (m) {
     lines.push('工作表「' + m.sheet + '」欄位對不上：' + m.keys.join('、'));
   });
+  (result.changedSheets || []).forEach(function (c) { lines.push(refusedSheetLine_(c)); });
 
   return lines.join('\n');
 }

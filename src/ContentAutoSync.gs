@@ -235,13 +235,14 @@ function runContentAutoSync_(options) {
   var contentRows = readSheet_(SHEETS.CONTENT_SHEETS);
   var activeFileIdByQuarter = {};
   contentRows.forEach(function (row) {
-    if (row.ACTIVE !== true) return;
+    // 獨立審查 C-04：建立未完成的內容表一律不同步。
+    if (row.ACTIVE !== true || isContentSheetRowIncomplete_(row)) return;
     var q = String(row.QUARTER_ID || '').trim();
     if (q) activeFileIdByQuarter[q] = row.FILE_ID;
   });
 
   contentRows.forEach(function (row) {
-    if (row.ACTIVE !== true) return;
+    if (row.ACTIVE !== true || isContentSheetRowIncomplete_(row)) return;
     var qid = String(row.QUARTER_ID || '').trim();
     if (!qid || qid === sandbox) return;
     var entry = { quarterId: qid, status: '', dates: 0, changed: 0, message: '' };

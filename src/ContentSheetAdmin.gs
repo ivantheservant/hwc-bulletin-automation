@@ -262,8 +262,13 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
     };
   }
 
-  var existing = findContentSheetRow_(qid);
+  // 獨立審查 C-04：上一次建立中途失敗（「建立未完成」）就用同一個檔案補做。
+  var pendingFileId = readContentSheetIncompleteFileId_(qid);
+  var existing = pendingFileId ? recoverIncompleteContentSheetRow_(qid, pendingFileId)
+    : findRegisteredContentSheetRow_(qid);
+  var resuming = Boolean(existing) && pendingFileId !== '' && String(existing.FILE_ID || '').trim() === pendingFileId;
   var spreadsheet = existing ? openContentSpreadsheet_(existing.FILE_ID) : null;
+  if (resuming && spreadsheet && isContentFileTrashed_(existing.FILE_ID)) spreadsheet = null;
   var created = false;
   var sharingApplied = false;
   var sharingError = '';
@@ -286,10 +291,12 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
   var migrationPlan = null;
   var upgradePlan = null;
   var orphanLegacy = [];
-  var v4Detect = spreadsheet ? detectWorshipTabLayoutV4_(spreadsheet) : { layout: 'NONE' };
-  var runLegacy = Boolean(spreadsheet) && (v4Detect.layout === 'LEGACY' || v4Detect.layout === 'V3');
+  // 補做中的內容表是本系統剛剛建的新檔案：不當舊版內容表核對（不受版面移轉擋駕）。
+  var inspectExisting = Boolean(spreadsheet) && !resuming;
+  var v4Detect = inspectExisting ? detectWorshipTabLayoutV4_(spreadsheet) : { layout: 'NONE' };
+  var runLegacy = inspectExisting && (v4Detect.layout === 'LEGACY' || v4Detect.layout === 'V3');
   var v4PrePlan = null;
-  if (spreadsheet) {
+  if (inspectExisting) {
     if (runLegacy) {
       var existingInputs = readContentSheetV2Inputs_(spreadsheet);
       upgradePlan = planContentSheetV3Upgrade_(Object.assign({}, existingInputs, { serviceDates: serviceDates }));
@@ -336,20 +343,33 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
 
   // 獨立審查 C-03：只核對（星期一自動流程、邀請信停用時）：已有的內容表到這裏版面核對已經做完（要更新的話上面已回 NEEDS_MIGRATION），
   //   一格都不寫就回去；未有內容表的照常建立。
-  if (spreadsheet && buildOptions.checkOnly === true) {
+  if (inspectExisting && buildOptions.checkOnly === true) {
     return { ok: true, created: false, checkedOnly: true, quarterId: qid, fileId: fileId, fileUrl: fileUrl };
   }
 
   if (!spreadsheet) {
     var fileName = buildContentSheetFileName_(config.namePattern, qid)
       + String(buildOptions.fileNameSuffix || '');
-    var createdFile = createContentSpreadsheet_(fileName, config.folderId, config.domain);
+    var createdFile = createContentSpreadsheet_(fileName, config.folderId, config.domain, function (newId, newUrl) {
+      // 先記「建立未完成」再寫登記行：反過來的話，記號寫不到時空白的內容表會被當成已完成。
+      markContentSheetIncomplete_(qid, newId);
+      appendContentSheetRow_({ quarterId: qid, fileId: newId, fileUrl: newUrl });
+    });
     spreadsheet = createdFile.spreadsheet;
     fileId = createdFile.fileId;
     fileUrl = createdFile.fileUrl;
     sharingApplied = createdFile.sharingApplied;
     sharingError = createdFile.sharingError;
     created = true;
+  } else if (resuming) {
+    var placed = placeContentSpreadsheet_(fileId, config.folderId, config.domain);
+    sharingApplied = placed.sharingApplied;
+    sharingError = placed.sharingError;
+    repairPartialContentTabHeaders_(spreadsheet);
+    if (!fileUrl) fileUrl = spreadsheet.getUrl();
+    created = true;
+  }
+  if (created) {
     // v3：新建時 v3 計畫只會有「停用舊覆寫」（以前在介面改過的值已經在週報）。
     // v4：「崇拜程序」「崇拜人數」一個日期一行，由 v4 整理預先開好（不再經 v2 planner）。
     var createdInputs = readContentSheetV2Inputs_(spreadsheet);
@@ -434,9 +454,11 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
     // 內容表時一行都唔會加，否則每次刷新都會多幾行重複樣本。
     // v4：一個日期一行的分頁（崇拜程序、崇拜人數）已經預先開好，不寫樣本。
     var rows = sampleRows[tabDef.tabName];
-    if (created && tabDef.oneRowPerDate !== true && rows && rows.length > 0
-      && ensured.sheet.getLastRow() < CONTENT_SHEET_FIRST_DATA_ROW_) {
-      writeContentRows_(ensured.sheet, tabDef.keys, rows, CONTENT_SHEET_FIRST_DATA_ROW_);
+    if (created && tabDef.oneRowPerDate !== true && rows && rows.length > 0) {
+      // 補做時已經有資料（示範行上一次寫了、或者有人填了）就不再寫；_說明 照樣講有示範行。
+      if (ensured.sheet.getLastRow() < CONTENT_SHEET_FIRST_DATA_ROW_) {
+        writeContentRows_(ensured.sheet, tabDef.keys, rows, CONTENT_SHEET_FIRST_DATA_ROW_);
+      }
       seededSample = true;
     }
 
@@ -475,13 +497,15 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
   forgetContentSheetSchemaStatus_(fileId);
 
   if (created) {
-    appendContentSheetRow_({ quarterId: qid, fileId: fileId, fileUrl: fileUrl });
     appendAuditLog_({
       action: 'CONTENT_SHEET_CREATE',
       sheetName: SHEETS.CONTENT_SHEETS, rowKey: qid,
       field: 'FILE_ID', oldValue: '', newValue: maskContentFileId_(fileId),
       notes: '建立季度 ' + qid + ' 的內容表，共 ' + serviceDates.length + ' 個主日。'
+        + (resuming ? '上一次建立中途停了，這次用同一個檔案補做完成。' : '')
     });
+    // 全部步驟完成才清除「建立未完成」。
+    clearContentSheetIncomplete_(qid);
   }
 
   return {
@@ -512,6 +536,48 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
     // 日期欄鎖不到的分頁（不令整次失敗，見 ensureContentTabDateLock_()）。
     lockFailures: lockFailures
   };
+}
+
+/**
+ * 用途：有「建立未完成」記號時找出要補做的那一行。登記行未寫到（記號寫了、寫行之前失敗）就補寫；
+ *   記號指的檔案已經不是這一季有效的那一個（有人把該行改為無效）就作廢記號，照現有做法處理。
+ * Args:
+ *   quarterId {string}　pendingFileId {string} 記號內的檔案 ID。
+ * Returns:
+ *   {?Object} 這一季有效的登記行；沒有回 `null`。
+ */
+function recoverIncompleteContentSheetRow_(quarterId, pendingFileId) {
+  var row = findRegisteredContentSheetRow_(quarterId);
+  if (row && String(row.FILE_ID || '').trim() === pendingFileId) return row;
+  var registered = readSheet_(SHEETS.CONTENT_SHEETS).some(function (r) {
+    return String(r.QUARTER_ID || '').trim() === quarterId && String(r.FILE_ID || '').trim() === pendingFileId;
+  });
+  if (row || registered) {
+    clearContentSheetIncomplete_(quarterId);
+    return row;
+  }
+  var spreadsheet = openContentSpreadsheet_(pendingFileId);
+  appendContentSheetRow_({
+    quarterId: quarterId, fileId: pendingFileId, fileUrl: spreadsheet ? spreadsheet.getUrl() : ''
+  });
+  return findRegisteredContentSheetRow_(quarterId);
+}
+
+/**
+ * 用途：補做之前：分頁第 1 行已經寫了系統的標題、第 2 行（機器鍵）仍然全空（停在兩次寫入之間），補回第 2 行。
+ *   其他情況一格不動。
+ * Args:
+ *   spreadsheet {Spreadsheet} 內容表。
+ */
+function repairPartialContentTabHeaders_(spreadsheet) {
+  contentSheetTabDefs_().forEach(function (def) {
+    var sheet = spreadsheet.getSheetByName(def.tabName);
+    if (!sheet || sheet.getMaxColumns() < def.keys.length) return;
+    var head = sheet.getRange(1, 1, 2, def.keys.length).getValues();
+    var row1Ours = def.headers.every(function (h, i) { return String(head[0][i]) === h; });
+    var row2Blank = head[1].every(function (v) { return String(v).trim() === ''; });
+    if (row1Ours && row2Blank) sheet.getRange(2, 1, 1, def.keys.length).setValues([def.keys]);
+  });
 }
 
 /**
@@ -682,6 +748,12 @@ function sendContentSheetInvite_(quarterId) {
 
   var row = findContentSheetRow_(qid);
   if (!row) {
+    if (isContentSheetCreationIncomplete_(qid)) {
+      return {
+        sent: false, dryRun: dryRun, recipientCount: 0, reason: 'CONTENT_SHEET_INCOMPLETE',
+        message: contentSheetIncompleteMessage_(qid)
+      };
+    }
     return {
       sent: false, dryRun: dryRun, recipientCount: 0, reason: 'NO_CONTENT_SHEET',
       message: '季度「' + qid + '」尚未建立內容表。請先按「建立本季內容表」，然後再寄出連結。'

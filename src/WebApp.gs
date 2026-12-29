@@ -65,6 +65,8 @@ function doGet(e) {
   var schema = checkSheetSchema_();
   var template = HtmlService.createTemplateFromFile('ui/Index');
   template.schemaWarning = buildSchemaShortSummary_(schema);
+  template.schemaAdvice = buildSchemaFixAdvice_(schema);
+  template.schemaChanged = (schema.changedSheets || []).length > 0;
   // 2026-10-30：只可以看的用戶（WEBAPP_VIEWER_EMAILS）——前端停用全部修改的按鈕；真正把關在 withApiResult_()。
   template.viewOnly = callerWebAppRole_() === WEBAPP_ROLE_.VIEW ? 'true' : 'false';
   // ⚠️ 前端沒有辦法自己讀 Config，所以由這裏放進 `#app` 的 data 屬性。
@@ -1021,7 +1023,7 @@ function assertSheetSchemaUpToDate_(actionWord) {
   if (schema.ok) return;
   var err = new Error(
     '工作表結構落後於程式碼（' + buildSchemaMismatchSummary_(schema)
-    + '），請先在試算表按「週報系統 ▸ 初始化工作表」。寧可拒絕' + actionWord + '，也不要寫壞資料。'
+    + '），' + buildSchemaFixAdvice_(schema) + '寧可拒絕' + actionWord + '，也不要寫壞資料。'
   );
   err.code = 'SCHEMA_OUTDATED';
   throw err;
@@ -2293,6 +2295,10 @@ function buildContentSheetStatusForWebApp_(quarterId) {
 
   var row;
   try {
+    // 獨立審查 C-04：建立未完成要在狀態列講明。
+    if (isContentSheetCreationIncomplete_(qid)) {
+      return Object.assign({}, empty, { incomplete: true });
+    }
     row = findContentSheetRow_(qid);
   } catch (err) {
     // 這一行只是介面上的提示，讀不到不應該令整個載入失敗。
@@ -2755,7 +2761,7 @@ function menuCheckSheetSchema_() {
     }
     ui.alert(
       '檢查工作表結構：發現落差',
-      buildSchemaMismatchSummary_(result) + '\n\n請按「初始化工作表」補齊。',
+      buildSchemaMismatchSummary_(result) + '\n\n' + buildSchemaFixAdvice_(result),
       ui.ButtonSet.OK
     );
   } catch (err) {

@@ -147,9 +147,14 @@ function friendlyWarningText_(w) {
     case 'YEAR_LOGO_NOT_IN_TEMPLATE':
     case 'YEAR_LOGO_UNREADABLE':
       return '年度標誌未能放入這一期週報；Word 照樣產生，用回範本原有的標誌。' + ask;
+    case 'TEMPLATE_UNKNOWN_KEY':
+      return 'Word 範本「' + String((w && w.templateLabel) || '') + '」有系統不認得的標記，這一期的 Word 可能少了一列或一段，'
+        + '或者有一處空白。請在 Word 核對，並通知管理員改正範本。' + ask;
+    case 'PLACEHOLDER_VALUE_MISSING':
+      return 'Word 範本' + (w && w.templateLabel ? '「' + w.templateLabel + '」' : '')
+        + '有一處設定不完整，這一期的 Word 可能有一處空白，或者印出「{{…}}」。請在 Word 核對。' + ask;
     case 'UNKNOWN_PLACEHOLDER':
     case 'RESIDUAL_PLACEHOLDER':
-    case 'PLACEHOLDER_VALUE_MISSING':
     case 'BROKEN_PLACEHOLDER':
     case 'NO_NORMAL_ROW_TEMPLATE':
     case 'NO_FULL_WIDTH_ROW_TEMPLATE':
@@ -210,6 +215,10 @@ function toFriendlyWarnings_(warnings) {
  */
 function friendlyApiError_(code, message) {
   var original = String(message || '');
+  // 獨立審查 A-10：欄位被改動過不是「做一次初始化」可以解決。
+  if (code === 'SCHEMA_OUTDATED' && original.indexOf('不要按「初始化工作表」') !== -1) {
+    return { message: '週報系統的工作表欄位有改動，要先由管理員處理才可以繼續，這一次沒有寫入任何東西。請通知管理員；處理好之後再做一次。', adminDetail: original };
+  }
   var known = FRIENDLY_ERROR_TEXT_[String(code || '')];
   if (known) return { message: known, adminDetail: original };
   // 2026-11-04（獨立審查）：預期中的擋駕（樂觀鎖、欄位衝突、介面版本舊）本身已經講明要怎樣做，不可以換成「請稍後再試」。

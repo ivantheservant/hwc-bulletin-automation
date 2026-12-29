@@ -3,8 +3,8 @@
 <div id="app" data-call-timeout-sec="<?= callTimeoutSec ?>" data-view-only="<?= viewOnly ?>">
 
   <? if (schemaWarning) { ?>
-  <div class="schema-warning">系統剛更新，要先由管理員做一次「初始化」，在此之前不可以儲存。請通知管理員。
-    <details class="admin-detail"><summary>給管理員參考</summary><div>工作表結構落後於程式碼（<?= schemaWarning ?>），請先在試算表按「週報系統 ▸ 初始化工作表」。</div></details></div>
+  <div class="schema-warning"><?= schemaChanged ? '工作表的欄位有改動' : '系統剛更新，要先由管理員做一次「初始化」' ?>，在此之前不可以儲存。請通知管理員。
+    <details class="admin-detail"><summary>給管理員參考</summary><div>工作表結構落後於程式碼（<?= schemaWarning ?>），<?= schemaAdvice ?></div></details></div>
   <? } ?>
 
   <!--

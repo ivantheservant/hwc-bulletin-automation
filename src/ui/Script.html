@@ -1194,6 +1194,17 @@
       return;
     }
 
+    // 獨立審查 C-04：建立中途停了。
+    if (info.incomplete) {
+      var half = el('span');
+      half.textContent = source + '　｜　內容表未建立完成，請再按一次';
+      bar.appendChild(half);
+      var resumeBtn = makeSmallButton('建立內容表…', function () { startContentSheetUpgrade(); });
+      resumeBtn.title = '用上一次建到一半的同一個檔案補做完成，不會另建新檔。';
+      bar.appendChild(resumeBtn);
+      return;
+    }
+
     if (!info.exists) {
       var warn = el('span');
       warn.textContent = source + '　｜　本季尚未建立內容表';

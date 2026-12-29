@@ -148,15 +148,22 @@ function menuInitializeAllSheets_() {
   try {
     var summary = initializeAllSheets_();
     var seedRows = summary.seedRowsAdded;
-    var lines = [
-      '已建立／確認 ' + summary.sheetsEnsured + ' 張工作表。',
+    var refused = summary.refusedSheets || [];
+    var lines = [];
+    if (refused.length > 0) {
+      lines.push('⚠️ 以下 ' + refused.length + ' 張工作表沒有改寫（第 1、2 行一格都沒有寫）：');
+      refused.forEach(function (r) { lines.push('　' + refusedSheetLine_(r)); });
+      lines.push('');
+    }
+    lines = lines.concat([
+      '已建立／確認 ' + (summary.sheetsEnsured - refused.length) + ' 張工作表。',
       'Config 新增 ' + summary.configKeysAdded + ' 個設定鍵。',
       'PostDisplay 新增 ' + seedRows.POST_DISPLAY + ' 行。',
       'MergeGroups 新增 ' + seedRows.MERGE_GROUPS + ' 行。',
       'ProgramTemplates 新增 ' + seedRows.PROGRAM_TEMPLATES + ' 行。',
       'EmailTemplates 新增 ' + seedRows.EMAIL_TEMPLATES + ' 行。',
       ''
-    ];
+    ]);
 
     // ⚠️ 初始化**改寫過既有 Config 值**的話，一定要逐條列出來給人看。
     //    「系統自己幫你改了設定」如果只寫進 Diagnostics，實際上等於沒有講
@@ -194,7 +201,7 @@ function menuInitializeAllSheets_() {
     }
 
     lines.push('詳情見 Diagnostics 工作表。');
-    ui.alert('初始化完成', lines.join('\n'), ui.ButtonSet.OK);
+    ui.alert(refused.length > 0 ? '⚠️ 初始化完成，但有工作表沒有改寫' : '初始化完成', lines.join('\n'), ui.ButtonSet.OK);
   } catch (err) {
     logMenuError_('menuInitializeAllSheets_', err);
     ui.alert('初始化失敗', enrichAuthError_(err), ui.ButtonSet.OK);

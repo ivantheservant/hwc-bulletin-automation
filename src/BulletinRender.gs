@@ -551,12 +551,14 @@ function buildRenderLists_(model) {
  *   做法是用一個空白模型跑一次 `buildRenderContext_()`，直接讀它的鍵——
  *   這樣「系統提供哪些佔位符」永遠只有**一個真相**（`buildRenderContext_()`
  *   本身），不會出現「對照清單忘記更新」這種必然會發生的落差。
- * Args: （無）
+ *   ⚠️ 名單一律照支援的全部佔位符，**不看今次資料**：事奉項目較少的主日，`DUTY_10` 照樣是認得的鍵。
+ * Args:
+ *   dutyPlaceholderMax {number=} 編號事奉佔位符的上限（Config `DUTY_PLACEHOLDER_MAX`）；省略用預設值。
  * Returns:
  *   {string[]} 依字母序排序。
  */
-function supportedValuePlaceholderNames_() {
-  var context = buildRenderContext_({}, {});
+function supportedValuePlaceholderNames_(dutyPlaceholderMax) {
+  var context = buildRenderContext_({}, dutyPlaceholderMax === undefined ? {} : { dutyPlaceholderMax: dutyPlaceholderMax });
   return Object.keys(context.values).sort();
 }
 
@@ -585,6 +587,62 @@ function supportedListPlaceholders_() {
   return Object.keys(fieldsByList).sort().map(function (list) {
     return { list: list, fields: fieldsByList[list] };
   });
+}
+
+/**
+ * 用途：找出範本裏系統**不認得**的條件標記、清單名稱和清單欄位（獨立審查 A-09）。純函式。
+ *
+ *   這幾種打錯了不會報錯：`{{#IF:CHOIR_TITEL}}` 那一列每週靜靜消失，`{{ANNOUNCEMENT.TXT}}` 每週印空白。
+ *   單值佔位符打錯另有 `PLACEHOLDER_VALUE_MISSING`，不在這裏重複。
+ * Args:
+ *   preparedXml {string} `prepareXmlForPlaceholders_()` 之後的 document.xml。
+ *   supportedValues {string[]} `supportedValuePlaceholderNames_()`。
+ *   supportedLists {{list:string, fields:string[]}[]} `supportedListPlaceholders_()`。
+ * Returns:
+ *   {{type:string, name:string, raw:string}[]} `findPlaceholders_()` 之中不認得的那幾項。
+ */
+function findUnknownTemplateKeys_(preparedXml, supportedValues, supportedLists) {
+  var has = function (map, key) { return Object.prototype.hasOwnProperty.call(map, key); };
+  var values = {};
+  supportedValues.forEach(function (name) { values[name] = true; });
+  var fields = {};
+  supportedLists.forEach(function (l) { fields[l.list] = l.fields; });
+  var interleaved = interleavedListsConfig_();
+
+  // `PROGRAM_FW` 是 `PROGRAM` 的全寬列寫法；只有交錯清單有 `_FW`。
+  var listOf = function (name) {
+    if (has(fields, name)) return name;
+    var base = name.replace(/_FW$/, '');
+    return base !== name && has(interleaved, base) && has(fields, base) ? base : null;
+  };
+
+  return findPlaceholders_(preparedXml).filter(function (p) {
+    if (p.type === 'IF' || p.type === 'IFP') return !has(values, p.name);
+    if (p.type === 'EACH' || p.type === 'EACHP') return !listOf(p.name);
+    if (p.type !== 'FIELD') return false;
+    var dot = p.name.indexOf('.');
+    var list = listOf(p.name.slice(0, dot));
+    return !list || fields[list].indexOf(p.name.slice(dot + 1)) === -1;
+  });
+}
+
+/**
+ * 用途：組出「範本有系統不認得的標記」那一項警告。純函式。幹事看的寫法見 `src/FriendlyMessages.gs`。
+ * Args:
+ *   unknown {{raw:string}[]} `findUnknownTemplateKeys_()` 的輸出（非空）。
+ *   templateLabel {string} 範本名稱。
+ * Returns:
+ *   {{code:string, message:string, templateLabel:string, markers:string[]}}
+ */
+function buildUnknownTemplateKeyWarning_(unknown, templateLabel) {
+  var markers = unknown.map(function (p) { return p.raw; });
+  return {
+    code: 'TEMPLATE_UNKNOWN_KEY',
+    message: 'Word 範本「' + templateLabel + '」有系統不認得的標記：' + markers.join('、')
+      + '。這些位置會整列或整段不印、印出空白，或者原樣印出標記。請在 Word 改正，可用選單「檢查範本佔位符」核對。',
+    templateLabel: templateLabel,
+    markers: markers
+  };
 }
 
 // =====================================================================
@@ -747,6 +805,7 @@ function generateBulletinDocx_(isoDate, options) {
   var renderStats = null;
   var renderWarnings = [];
   var dutySlots = null;
+  var unknownKeys = [];
 
   // 2026-11-02：年度 logo（Config YEAR_LOGO_FILE_ID，src/YearLogo.gs）。換不到不阻止產生，但一定出警告。
   var yearLogoId = String(getConfig_(CONFIG_KEYS.YEAR_LOGO_FILE_ID, '') || '').trim();
@@ -763,7 +822,12 @@ function generateBulletinDocx_(isoDate, options) {
 
   var rendered = renderDocxFromTemplate_(template.fileId, fileName, function (xml) {
     // 2026-10-28：用正在渲染的這一份範本數事奉格（不經快取），漏印的項目列入警告（src/DutySlots.gs）。
-    dutySlots = templateDutySlotsFromXml_(prepareXmlForPlaceholders_(xml).xml);
+    var preparedXml = prepareXmlForPlaceholders_(xml).xml;
+    dutySlots = templateDutySlotsFromXml_(preparedXml);
+    // 獨立審查 A-09：打錯的條件標記、清單欄位會靜靜不印，對照支援清單核對。
+    unknownKeys = findUnknownTemplateKeys_(preparedXml,
+      supportedValuePlaceholderNames_(normalizeInt_(getConfig_(CONFIG_KEYS.DUTY_PLACEHOLDER_MAX, '20'))),
+      supportedListPlaceholders_());
     var result = renderDocumentXml_(xml, {
       values: context.values,
       lists: context.lists,
@@ -775,7 +839,11 @@ function generateBulletinDocx_(isoDate, options) {
       missingValueMode: getConfig_(CONFIG_KEYS.TEMPLATE_MISSING_VALUE_MODE, 'BLANK')
     });
     renderStats = result.stats;
-    renderWarnings = renderWarnings.concat(result.warnings);
+    renderWarnings = renderWarnings.concat(result.warnings.map(function (w) {
+      // 寫明是哪一個範本（浸禮副框的格子打錯欄位名，只會出這一項）。
+      if (w.code !== 'PLACEHOLDER_VALUE_MISSING') return w;
+      return { code: w.code, message: 'Word 範本「' + template.label + '」：' + w.message, templateLabel: template.label };
+    }));
     return result.xml;
   }, { yearLogo: yearLogoImage });
   if (rendered.yearLogo && !rendered.yearLogo.applied) {
@@ -783,6 +851,18 @@ function generateBulletinDocx_(isoDate, options) {
   }
   if (dutySlots) {
     renderWarnings = renderWarnings.concat(buildDutySlotWarnings_(dutySlots, model, template.label));
+  }
+  if (unknownKeys.length > 0) {
+    var unknownWarning = buildUnknownTemplateKeyWarning_(unknownKeys, template.label);
+    renderWarnings.push(unknownWarning);
+    // 寄週報附件那一條路徑沒有人看警告，所以留一行紀錄（docs/已知bug類型.md 第 13 條）。
+    appendErrorLog_({
+      source: ERROR_LOG_SOURCE.MENU,
+      functionName: 'generateBulletinDocx_',
+      errorCode: unknownWarning.code,
+      message: unknownWarning.message,
+      detail: JSON.stringify({ isoDate: isoDate, templateLabel: template.label, markers: unknownWarning.markers })
+    });
   }
 
   // ---- 產出驗證：回頭實掃真正的產出，不是信上面那幾個數字 ----
@@ -1056,7 +1136,8 @@ function outputSubFolderName_(quarterId, groupSetting) {
  *       usedLists, broken, unknownValues, unusedValues}`。
  */
 function inspectTemplatePlaceholders_() {
-  var supportedValues = supportedValuePlaceholderNames_();
+  var supportedValues = supportedValuePlaceholderNames_(
+    normalizeInt_(getConfig_(CONFIG_KEYS.DUTY_PLACEHOLDER_MAX, '20')));
   var supportedLists = supportedListPlaceholders_();
   var supportedListNames = supportedLists.map(function (l) { return l.list; });
 
@@ -1075,7 +1156,8 @@ function inspectTemplatePlaceholders_() {
     var entry = {
       label: target.label, configKey: target.configKey, configured: Boolean(fileId),
       error: '', placeholders: [], usedValues: [], usedLists: [], broken: [],
-      unknownValues: [], unusedValues: [], unknownLists: [], unusedLists: []
+      unknownValues: [], unusedValues: [], unknownLists: [], unusedLists: [],
+      unknownConditions: [], unknownFields: []
     };
     if (!fileId) return entry;
 
@@ -1112,6 +1194,13 @@ function inspectTemplatePlaceholders_() {
       entry.unusedValues = supportedValues.filter(function (n) { return entry.usedValues.indexOf(n) === -1; });
       entry.unknownLists = entry.usedLists.filter(function (n) { return supportedListNames.indexOf(n) === -1; });
       entry.unusedLists = supportedListNames.filter(function (n) { return entry.usedLists.indexOf(n) === -1; });
+      // 獨立審查 A-09：條件標記、清單欄位亦要對帳（清單名稱上面已經列出）。
+      var unknown = findUnknownTemplateKeys_(xml, supportedValues, supportedLists);
+      var rawOf = function (types) {
+        return unknown.filter(function (p) { return types.indexOf(p.type) !== -1; }).map(function (p) { return p.raw; });
+      };
+      entry.unknownConditions = rawOf(['IF', 'IFP']);
+      entry.unknownFields = rawOf(['FIELD']);
     } catch (err) {
       entry.error = (err && err.message) ? err.message : String(err);
     }
@@ -1195,6 +1284,10 @@ function buildTemplateInspectionLines_(report) {
       + (t.unknownValues.join('　') || '（無）'));
     lines.push('　⚠️ 範本用到、但系統不提供的清單（' + t.unknownLists.length + '）：'
       + (t.unknownLists.join('　') || '（無）'));
+    lines.push('　⚠️ 系統不認得的條件標記（' + t.unknownConditions.length + '）：'
+      + (t.unknownConditions.join('　') || '（無）'));
+    lines.push('　⚠️ 系統不認得的清單欄位（' + t.unknownFields.length + '）：'
+      + (t.unknownFields.join('　') || '（無）'));
     lines.push('　系統提供、但範本沒有用到（' + t.unusedValues.length + '）：'
       + (t.unusedValues.join('　') || '（無）'));
     lines.push('　系統提供、但範本沒有用到的清單（' + t.unusedLists.length + '）：'
@@ -1219,6 +1312,23 @@ function buildTemplateInspectionLines_(report) {
 // =====================================================================
 
 /**
+ * 用途：「產生本週週報（Word）」留空時用的主日＝下一個要寄的主日（`resolveNextSendSundayIso_()`）。
+ * Args: （無）
+ * Returns:
+ *   {{isoDate:string, reason:string}} 算不出時 `isoDate` 是空字串，`reason` 講原因。
+ * Raises:
+ *   （無）
+ */
+function resolveDefaultGenerateSunday_() {
+  try {
+    var next = resolveNextSendSundayIso_();
+    return { isoDate: next.ok ? next.isoDate : '', reason: next.ok ? '' : next.reason };
+  } catch (err) {
+    return { isoDate: '', reason: (err && err.message) ? err.message : String(err) };
+  }
+}
+
+/**
  * 用途：選單項目「產生本週週報（Word）」的處理函式。
  * Args: （無）
  * Returns:
@@ -1227,15 +1337,22 @@ function buildTemplateInspectionLines_(report) {
 function menuGenerateBulletinDocx_() {
   var ui = SpreadsheetApp.getUi();
   try {
-    var defaultDate = getConfig_(CONFIG_KEYS.ROSTER_TEST_DATE, '2027-10-03');
+    // 獨立審查 A-19：預設是下一個要寄的主日，不可以用 ROSTER_TEST_DATE（留空會覆寫那一期的 Word）。
+    var next = resolveDefaultGenerateSunday_();
     var resp = ui.prompt(
       '產生本週週報（Word）',
-      '請輸入主日日期，格式 yyyy-MM-dd（例如 ' + defaultDate + '）：',
+      next.isoDate
+        ? '請輸入主日日期，格式 yyyy-MM-dd。\n留空＝' + next.isoDate + '（下一個要寄的主日）。'
+        : '系統算不出下一個主日，請輸入主日日期，格式 yyyy-MM-dd。\n原因：' + next.reason,
       ui.ButtonSet.OK_CANCEL
     );
     if (resp.getSelectedButton() !== ui.Button.OK) return;
 
-    var isoDate = resp.getResponseText().trim() || defaultDate;
+    var isoDate = resp.getResponseText().trim() || next.isoDate;
+    if (!isoDate) {
+      ui.alert('未能產生週報', '沒有輸入主日日期，所以沒有產生任何檔案。', ui.ButtonSet.OK);
+      return;
+    }
     // 存成最新版並記下 DOC_ID——填寫介面的連結靠它。
     var result = storeLatestBulletinDocx_(isoDate, null, {
       action: 'BULLETIN_DOCX_MENU_SAVE',
@@ -1258,7 +1375,8 @@ function menuGenerateBulletinDocx_() {
     // ⚠️ 重複段落一樣要反映在標題：那是「印出來多咗兩頁」級數的問題，
     //    而歷史上三次全部沒有人發現，所以不可以只藏在內文。
     var dupCount = (result.duplicateParagraphs || []).length;
-    var title = (residual.count === 0 && dupCount === 0)
+    var hasUnknownKeys = (result.warnings || []).some(function (w) { return w.code === 'TEMPLATE_UNKNOWN_KEY'; });
+    var title = (residual.count === 0 && dupCount === 0 && !hasUnknownKeys)
       ? '已產生週報（Word）'
       : '⚠️ 已產生週報，但產出有問題';
     ui.alert(title, lines.join('\n'), ui.ButtonSet.OK);
@@ -1266,6 +1384,16 @@ function menuGenerateBulletinDocx_() {
     logMenuError_('menuGenerateBulletinDocx_', err);
     ui.alert('產生週報失敗', enrichAuthError_(err), ui.ButtonSet.OK);
   }
+}
+
+/**
+ * 用途：警告之中「範本有系統不認得的標記」那幾句。純函式。
+ * Args: warnings {Object[]}
+ * Returns: {string[]}
+ */
+function unknownTemplateKeyMessages_(warnings) {
+  return (warnings || []).filter(function (w) { return (w || {}).code === 'TEMPLATE_UNKNOWN_KEY'; })
+    .map(function (w) { return String(w.message || ''); });
 }
 
 /**
@@ -1321,6 +1449,7 @@ function buildGenerateResultDialogLines_(isoDate, result) {
     + ((result.modelOptionalCount || 0) > 0 ? ('（另有 ' + result.modelOptionalCount + ' 項通常空白）') : ''));
   // 2026-11-02：年度 logo 換不到（Config YEAR_LOGO_FILE_ID 填了）——產生照做，但要講出來。
   yearLogoWarningMessages_(result.warnings).forEach(function (m) { lines.push('⚠️ ' + m); });
+  unknownTemplateKeyMessages_(result.warnings).forEach(function (m) { lines.push('⚠️ ' + m); });
   lines.push('');
 
   // ---- R-032：內容份量估算 ----
@@ -1379,7 +1508,9 @@ function menuInspectTemplatePlaceholders_() {
       if (!t.configured) return '　' + t.label + '：尚未設定範本檔案 ID';
       if (t.error) return '　' + t.label + '：讀取失敗（' + t.error + '）';
       return '　' + t.label + '：用到 ' + t.usedValues.length + ' 個單值、' + t.usedLists.length + ' 個清單；'
-        + '範本用到但系統不提供 ' + t.unknownValues.length + ' 個；疑似被切斷 ' + t.broken.length + ' 個';
+        + '範本用到但系統不提供 ' + t.unknownValues.length + ' 個；'
+        + '系統不認得的條件標記或清單欄位 ' + (t.unknownConditions.length + t.unknownFields.length) + ' 個；'
+        + '疑似被切斷 ' + t.broken.length + ' 個';
     });
 
     ui.alert(
