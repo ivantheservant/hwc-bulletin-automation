@@ -597,6 +597,14 @@
         </div>
         <p id="chatNotice" class="chat-notice hidden" role="status"></p>
         <div id="chatResult"></div>
+        <details class="chat-setup">
+          <summary>「週報現況」文件和交收資料夾</summary>
+          <p class="hint">「週報現況」是給 Gemini 閱讀的 Google 文件，放在系統帳戶的「週報交收」資料夾，只共用給填寫介面「可以修改」的名單。</p>
+          <div class="dialog-toolbar">
+            <button type="button" class="btn btn-small" id="chatFolderBtn">建立交收資料夾</button>
+            <button type="button" class="btn btn-small" id="chatRefreshStatusBtn">更新週報現況</button>
+          </div>
+        </details>
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn btn-secondary" id="chatCloseBtn">關閉</button>

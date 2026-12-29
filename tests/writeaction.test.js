@@ -652,7 +652,9 @@ test('G13-10 分類：Script.html 用到的每一個 api 名稱都分了寫入�
     //    （與載入時的自動匯入同一類：有改動才寫、再做一次無害，沒有回應只講「畫面顯示的是週報現有的內容」）。
     'apiBootstrap', 'apiAutoImportWeek',
     // AI 助手第一階段：核對、複製現況、最近的批次（唯讀）。
-    'apiCheckChatCommand', 'apiGetChatStatusText', 'apiListChatBatches'
+    'apiCheckChatCommand', 'apiGetChatStatusText', 'apiListChatBatches',
+    // AI 助手第一階段：建立交收資料夾、更新「週報現況」（不改動週報，再按一次無害）。
+    'apiCreateChatFolder', 'apiRefreshChatStatusDoc'
   ];
   const used = {};
   (js.match(/'api[A-Z][A-Za-z]+'/g) || []).forEach(function (s) { used[s.slice(1, -1)] = true; });

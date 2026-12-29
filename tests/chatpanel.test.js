@@ -101,6 +101,8 @@ test('F-3 執行：帶核對時的指紋；先問未儲存的改動；完成後�
   assert.deepStrictEqual(Array.from(ui.calls[1].args), ['#指令', 'fp1']);
   ui.reply({ message: '批次 B1：等候確認', notes: ['結果電郵沒有寄出'], resultText: '結果', batches: [{ id: 'B1', isoDate: '2027-11-14', status: '等候確認', rows: [{ no: 1, status: '等候確認', action: '更新事奉名單', reply: '', lines: ['主席：假甲 → 假乙'], confirmCode: '1234' }] }] });
   assert.deepStrictEqual(ui.log.loaded, [['2027-11-14', true]]);
+  assert.strictEqual(ui.calls[2].fn, 'apiRefreshChatStatusDoc', '執行之後在背景更新「週報現況」');
+  assert.strictEqual(ui.calls[2].options.busy, 'none');
   assert.strictEqual(ui.get('chatRunBtn').disabled, true);
   assert.ok(/確認碼 1234/.test(ui.get('chatResult').all()));
   assert.ok(/結果電郵沒有寄出/.test(ui.get('chatNotice').textContent));

@@ -573,7 +573,10 @@
     // 2026-10-28：「開啟預覽」「預覽這個版本」產生 Word 存雲端硬碟（原地更新同一個檔案），再開新分頁。
     apiOpenWordPreview: 'wordpreview',
     apiSavePublishPrefs: 'quiet',
-    apiLogClientError: 'quiet'
+    apiLogClientError: 'quiet',
+    // AI 助手第一階段：建立交收資料夾、更新「週報現況」。不改動週報，再按一次無害。
+    apiCreateChatFolder: 'quiet',
+    apiRefreshChatStatusDoc: 'quiet'
   };
 
   /**
@@ -5218,7 +5221,8 @@
 
   /** 核對過的文字、指紋與結果文字。文字一改就要重新核對。 */
   var chatPanel = { checkedText: '', fingerprint: '', resultText: '', runnable: 0, busy: false };
-  var CHAT_BUTTON_IDS = ['chatCopyStatusBtn', 'chatCheckBtn', 'chatRunBtn', 'chatRecentBtn', 'chatCopyResultBtn', 'chatCloseBtn'];
+  var CHAT_BUTTON_IDS = ['chatCopyStatusBtn', 'chatCheckBtn', 'chatRunBtn', 'chatRecentBtn', 'chatCopyResultBtn', 'chatCloseBtn',
+    'chatFolderBtn', 'chatRefreshStatusBtn'];
   /** 要用顏色提醒的狀態（字眼由伺服器決定，見 src/ChatLog.gs 的 CHAT_STATUS_）。 */
   var CHAT_PROBLEM_STATUSES = ['不合格', '有矛盾', '失敗', '未執行', '未完成', '中斷', '需要處理'];
 
@@ -5404,6 +5408,8 @@
         showChatNotice([data.message || ''].concat(data.notes || []).join('\n'));
         if (state.isoDate) loadWeek(state.isoDate, { keepMessage: true });
         refreshWeekSelectorLabels();
+        // 「週報現況」在背景更新，不用等；失敗亦不影響已執行的指令（下一次定時檢查會再更新）。
+        callServer('apiRefreshChatStatusDoc', [], function () {}, { busy: 'none', onError: function () {} });
       });
     });
   }
@@ -5444,6 +5450,12 @@
         renderChatBatches(data.batches, '未有任何批次。');
         showChatNotice('最近 10 批的結果，由新至舊。');
       });
+    });
+    on('chatFolderBtn', 'click', function () {
+      callChatServer('apiCreateChatFolder', [], '建立中…（大約一分鐘）', function (data) { showChatNotice(data.message || ''); });
+    });
+    on('chatRefreshStatusBtn', 'click', function () {
+      callChatServer('apiRefreshChatStatusDoc', [], '更新中…（大約一分鐘）', function (data) { showChatNotice(data.message || '', !data.updated); });
     });
     refreshChatButtons();
   }

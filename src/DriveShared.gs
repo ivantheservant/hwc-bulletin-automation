@@ -459,3 +459,125 @@ function driveRevisionModifierName_(item) {
 
 /** `driveCountRevisions_()` 最多翻幾多頁。超過就當數唔到。 */
 var DRIVE_REVISION_MAX_PAGES_ = 20;
+
+// =====================================================================
+// AI 助手第一階段：交收資料夾、指令檔、「週報現況」（src/ChatStatusDoc.gs、src/ChatInbox.gs）
+// 這一組出錯一律拋出，由呼叫方決定怎樣說明——「讀不到」不可以當成「沒有檔案」。
+// =====================================================================
+
+/**
+ * 用途：讀一個檔案的指定欄位。
+ * Args:
+ *   fileId {string}　fields {string} 例如 `'id,name,owners(emailAddress)'`。
+ * Returns:
+ *   {Object}
+ * Raises:
+ *   Error 沒有權限、檔案不存在、進階服務未啟用。
+ */
+function driveGetFileFields_(fileId, fields) {
+  return Drive.Files.get(String(fileId || '').trim(), driveSharedOptions_({ fields: fields }));
+}
+
+/**
+ * 用途：按查詢列出檔案（全部分頁），由舊至新。
+ * Args:
+ *   query {string} 雲端硬碟查詢。　fields {string} 每個檔案要讀的欄位。
+ * Returns:
+ *   {Object[]}
+ * Raises:
+ *   Error 同 `driveGetFileFields_()`。
+ */
+function driveListFiles_(query, fields) {
+  var out = [];
+  var token = null;
+  do {
+    var args = { includeItemsFromAllDrives: true, q: query, orderBy: 'createdTime', pageSize: 100, fields: 'nextPageToken,files(' + fields + ')' };
+    if (token) args.pageToken = token;
+    var page = Drive.Files.list(driveSharedOptions_(args));
+    out = out.concat((page && page.files) ? page.files : []);
+    token = (page && page.nextPageToken) ? page.nextPageToken : null;
+  } while (token);
+  return out;
+}
+
+/**
+ * 用途：建立一個檔案或資料夾。
+ * Args:
+ *   resource {Object} 名稱、類型、上層等。　blob {?Blob} 內容；沒有就 `null`。
+ * Returns:
+ *   {string} 檔案 ID。
+ * Raises:
+ *   Error 同 `driveGetFileFields_()`。
+ */
+function driveCreateFile_(resource, blob) {
+  return Drive.Files.create(resource, blob, driveSharedOptions_({ fields: 'id' })).id;
+}
+
+/**
+ * 用途：把一個檔案共用給一個人修改，**不寄出通知電郵**。
+ * Args:
+ *   fileId {string}　email {string}
+ * Returns:
+ *   {void}
+ * Raises:
+ *   Error 共用不到。
+ */
+function driveAddWriter_(fileId, email) {
+  Drive.Permissions.create({ type: 'user', role: 'writer', emailAddress: email }, fileId, driveSharedOptions_({ sendNotificationEmail: false }));
+}
+
+/**
+ * 用途：移除一項共用。
+ * Args:
+ *   fileId {string}　permissionId {string}
+ * Returns:
+ *   {void}
+ * Raises:
+ *   Error 移除不到。
+ */
+function driveRemovePermission_(fileId, permissionId) {
+  Drive.Permissions.remove(fileId, permissionId, driveSharedOptions_());
+}
+
+/**
+ * 用途：一份 Google 文件的純文字內容。
+ *
+ *   ⚠️ 用 Drive 進階服務的匯出，只需要本專案已有的雲端硬碟權限。`DocumentApp` 要加「文件」權限、`UrlFetchApp` 要加
+ *   「連接外部服務」權限，所以不用。這個匯出在真實環境未驗證過（只有假環境的測試），所以回傳的不是文字就明確拋錯，
+ *   不可以當作空白檔案；填寫介面會顯示讀不讀得到（`checkChatDocReadable_()`）。
+ * Args:
+ *   fileId {string}
+ * Returns:
+ *   {string}
+ * Raises:
+ *   Error 讀不到，或者回傳的不是內容。
+ */
+function driveExportText_(fileId) {
+  var id = String(fileId || '').trim();
+  var firstError = '';
+  // 兩種寫法都試：進階服務的版本不同，未必都接受 `alt`。
+  var attempts = [driveSharedOptions_({ alt: 'media' }), driveSharedOptions_()];
+  for (var i = 0; i < attempts.length; i++) {
+    try {
+      var result = Drive.Files.export(id, 'text/plain', attempts[i]);
+      if (typeof result === 'string') return result;
+      if (result && typeof result.getDataAsString === 'function') return result.getDataAsString('UTF-8');
+    } catch (err) {
+      firstError = firstError || ((err && err.message) ? err.message : String(err));
+    }
+  }
+  throw new Error(firstError || '雲端硬碟沒有回傳文件的內容');
+}
+
+/**
+ * 用途：一個純文字檔案的內容。
+ * Args:
+ *   fileId {string}
+ * Returns:
+ *   {string}
+ * Raises:
+ *   Error 讀不到。
+ */
+function driveReadTextFile_(fileId) {
+  return DriveApp.getFileById(String(fileId || '').trim()).getBlob().getDataAsString('UTF-8');
+}
