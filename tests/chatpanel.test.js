@@ -66,6 +66,18 @@ function makeUi() {
 
 const CHECKED = { fingerprint: 'fp1', readyCount: 1, resultText: '核對結果', batches: [{ id: 'B1', sourceId: 'B1', isoDate: '2027-11-14', rows: [{ no: 1, status: '可以執行', action: '填寫欄位', reply: '序樂', lines: [] }] }] };
 
+test('F-0 結果內的 Google 連結可以按；其他網址只當作文字；確認碼寫明怎樣再提交', function () {
+  const ui = makeUi();
+  ui.type('#指令');
+  ui.click('chatCheckBtn');
+  ui.reply({ fingerprint: '', readyCount: 0, resultText: '', batches: [{ id: 'B1', isoDate: '2027-11-14', rows: [{ no: 1, status: '查詢結果', action: '預覽連結', reply: '結果見下面', confirmCode: '1234',
+    lines: ['草稿預覽：https://script.google.com/a/x/exec?view=preview&date=2027-11-14', '內容表：https://docs.google.com/spreadsheets/d/FAKE/edit（各分頁）', 'https://example.com/bad'] }] }] });
+  const links = [];
+  (function walk(e) { if (e.href) links.push([e.href, e.textContent]); e.children.forEach(walk); })(ui.get('chatResult'));
+  assert.deepStrictEqual(links, [['https://script.google.com/a/x/exec?view=preview&date=2027-11-14', '開啟預覽'], ['https://docs.google.com/spreadsheets/d/FAKE/edit', '開啟內容表']]);
+  assert.ok(/「確認碼=」/.test(ui.get('chatResult').all()));
+});
+
 test('F-1 用到的每一個元素都在 Index.html；按鈕齊備；內容不經 innerHTML 填入', function () {
   const ids = new Set((REGION.match(/'chat[A-Z][A-Za-z]+'/g) || []).map(function (s) { return s.slice(1, -1); }));
   assert.ok(ids.size >= 10);

@@ -143,6 +143,7 @@ function makeContentTab(keys, headers, rows, opts) {
     },
     getMaxRows: function () { return Math.max(data.length, 1000); },
     getMaxColumns: function () { return maxColumns; },
+    getSheetId: function () { return 1000 + String(sheet.__name).length; },
     insertColumnsAfter: function (afterCol, howMany) { maxColumns += Number(howMany) || 0; return sheet; },
     // v3：整欄刪除（與真的 Sheets 一樣，右邊的欄向左移；格式、註解、驗證跟住欄走）。
     deleteColumns: function (start, howMany) {

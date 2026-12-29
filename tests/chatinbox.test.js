@@ -72,7 +72,7 @@ test('I-3 未有資料夾、讀不到 Google 文件 ⇒ 不可以開啟，並寫
   installChatDrive(none);
   assert.strictEqual(plain(none.sandbox.apiSetChatInboxEnabled(true)).error.code, 'CHAT_FOLDER');
   const env = inboxEnv({}, { closed: true });
-  env.drive2.option.exportFails = true;
+  env.drive2.option.reply = function () { return { code: 200, type: 'text/html', body: '<html>' }; };
   const res = plain(env.sandbox.apiSetChatInboxEnabled(true));
   assert.strictEqual(res.ok, false);
   assert.ok(/讀不到 Google 文件/.test(res.error.message), JSON.stringify(res));
@@ -250,8 +250,8 @@ test('N-10 時間不夠：已開始的步驟做完，其餘標明「未完成」
   env.submit(cmd('B1', D2, ['填寫欄位｜欄位=序樂｜內容=甲', '電郵給我']));
   // 填寫欄位做完之後，時間就用完。
   let spent = false;
-  const realFill = env.sandbox.runChatFill_;
-  env.sandbox.runChatFill_ = function (a, b, c) { realFill(a, b, c); spent = true; };
+  const realFill = env.sandbox.runChatSave_;
+  env.sandbox.runChatSave_ = function (a, b, c) { realFill(a, b, c); spent = true; };
   const realBudget = env.sandbox.chatTimeBudgetMs_;
   env.sandbox.chatTimeBudgetMs_ = function () { return spent ? -1 : realBudget(); };
   env.tick();
@@ -308,6 +308,62 @@ test('N-13 確認碼：電郵給提交人，「週報現況」和指令紀錄都
   env.submit(cmd('B2', D2, ['更新事奉名單｜內容=確認碼 ' + code]), { name: '週報指令_B2' });
   env.tick();
   assert.strictEqual(active(), 0);
+});
+
+/** Gemini 真實建立的文件：全部換行變成空格，整批合併成一段。 */
+const MERGED = '#指令｜B1｜' + D2 + '｜操作者=某某 1｜查詢欠缺 #完｜B1｜最後編號 1';
+
+test('N-15 三行指令合併成一段（Gemini 真實建立的文件）：〔現在檢查一次〕照樣執行，操作者和行號正確', function () {
+  const env = inboxEnv({}, { closed: true });
+  env.submit('\ufeff' + MERGED);
+  const res = plain(env.sandbox.apiCheckChatInboxNow());
+  assert.strictEqual(res.data.handled, 1, JSON.stringify(res));
+  assert.deepStrictEqual(env.log().map(function (r) { return r.STATUS; }), ['已執行', '查詢結果']);
+  assert.ok(env.log().every(function (r) { return r.OPERATOR === '某某'; }), JSON.stringify(env.log()));
+  const fill = inboxEnv();
+  fill.submit(FILL.split('\n').join(' '));
+  fill.tick();
+  assert.strictEqual(fill.week(D2).PRELUDE, '甲');
+});
+
+test('N-16 讀不到內容 ⇒〔現在檢查一次〕寫明哪個檔案和原因，不包含檔案內容；修正之後同一個檔案照樣執行', function () {
+  const env = inboxEnv();
+  const f = env.submit(FILL);
+  const messageOf = function () { return plain(env.sandbox.apiCheckChatInboxNow()).data.message; };
+  env.drive2.option.reply = function (id) { return id === f.id ? { code: 403, type: 'text/html', body: '不可外洩' } : { code: 200, body: '甲' }; };
+  const message = messageOf();
+  assert.ok(/「週報指令_2027-11-14_B1」讀不到檔案內容：Google 文件回覆狀態碼 403/.test(message), message);
+  assert.strictEqual(/未寫完|時間不夠|外洩/.test(message), false, message);
+  assert.strictEqual(env.log().length, 0);
+  env.drive2.option.reply = null;
+  env.sandbox.driveGetFileFields_ = (function (real) { return function (id, fields) { if (id === f.id) throw new Error('不可外洩'); return real(id, fields); }; })(env.sandbox.driveGetFileFields_);
+  assert.ok(/讀不到檔案內容：雲端硬碟沒有回覆/.test(messageOf()) && !/外洩/.test(messageOf()));
+
+  const late = inboxEnv();
+  late.submit(FILL);
+  late.sandbox.chatTimeBudgetMs_ = function () { return -1; };
+  assert.ok(/時間不夠，有 1 個檔案/.test(plain(late.sandbox.apiCheckChatInboxNow()).data.message));
+  const half = inboxEnv();
+  half.submit(FILL.split('\n')[0]);
+  assert.ok(/欠最後一行「#完」/.test(plain(half.sandbox.apiCheckChatInboxNow()).data.message));
+
+  const fixed = inboxEnv();
+  fixed.submit(FILL);
+  fixed.drive2.option.reply = function () { return { code: 500, body: '' }; };
+  fixed.tick();
+  fixed.drive2.option.reply = null;
+  fixed.tick();
+  assert.strictEqual(fixed.week(D2).PRELUDE, '甲');
+});
+
+test('N-17 〔查看狀態〕每次即場讀一次：不會顯示以前記下的錯誤；現在讀不到就寫明原因', function () {
+  const env = inboxEnv();
+  const state = JSON.parse(env.props.CHAT_STATUS_STATE);
+  env.props.CHAT_STATUS_STATE = JSON.stringify(Object.assign(state, { readError: '以前的亂碼 Response Code: 200' }));
+  const read = function () { return plain(env.sandbox.apiGetChatInboxPanel()).data.readError; };
+  assert.strictEqual(read(), '');
+  env.drive2.option.reply = function () { return { code: 404, body: '' }; };
+  assert.ok(/狀態碼 404/.test(read()));
 });
 
 test('N-14 檢查出錯（雲端硬碟讀不到）⇒ 記入 ErrorLog、不拋錯，下一次照樣可以', function () {

@@ -44,7 +44,8 @@ test('S-1 有最後更新時間、測試模式、最近處理結果、可用動�
   const env = makeChatEnv({ config: { DRY_RUN: 'TRUE' } });
   const t = textOf(env);
   ['最後更新時間=', '測試模式=是', '今日=2027-11-10（模擬日期）', '【最近處理結果】', '【可用動作】', '【可以填寫的欄位】'].forEach(function (s) { assert.ok(t.indexOf(s) !== -1, s); });
-  Object.keys(S.CHAT_ACTIONS_).forEach(function (k) { assert.ok(t.indexOf(S.CHAT_ACTIONS_[k] + '=') !== -1, S.CHAT_ACTIONS_[k]); });
+  const actions = t.slice(t.indexOf('【可用動作】'), t.indexOf('【可以填寫的欄位】'));
+  Object.keys(S.CHAT_ACTIONS_).forEach(function (k) { assert.ok(actions.indexOf(S.CHAT_ACTIONS_[k]) !== -1, S.CHAT_ACTIONS_[k]); });
   [D1, D2, D3, D4].forEach(function (d) { assert.ok(t.indexOf('【主日 ' + d + '】') !== -1, d); });
   assert.ok(t.indexOf('詩歌頌讚=詩歌甲') !== -1);
   assert.ok(/欠缺=/.test(t));
@@ -196,15 +197,37 @@ test('G-5 需要才更新：處理過指令就更新；資料沒有改變不更�
 });
 
 test('G-6 讀不到 Google 文件的內容 ⇒ 記下原因（自動收件不可以用），但文件照樣更新，不當成失敗', function () {
-  const env = docEnv({}, { exportFails: true });
+  const env = docEnv({}, { reply: function () { return { code: 403, type: 'text/html', body: '<html>不可外洩</html>' }; } });
   assert.ok(/已更新/.test(env.create().data.message));
   const state = plain(env.sandbox.readChatStatusState_());
-  assert.ok(/匯出失敗/.test(state.readError));
+  assert.ok(/狀態碼 403/.test(state.readError) && !/外洩/.test(state.readError), state.readError);
   assert.strictEqual(state.error, '');
-  env.drive2.option.exportFails = false;
+  env.drive2.option.reply = null;
   assert.strictEqual(plain(env.sandbox.refreshChatStatusDoc_()).readError, '');
-  env.sandbox.Drive.Files.export = function () { return undefined; };
-  assert.ok(/沒有回傳/.test(plain(env.sandbox.refreshChatStatusDoc_()).readError), '沒有內容不可以當作空白檔案');
+  env.drive2.option.reply = function () { return { code: 200, body: '\ufeff \n' }; };
+  assert.ok(/內容是空白/.test(plain(env.sandbox.refreshChatStatusDoc_()).readError), '沒有內容不可以當作空白檔案');
+});
+
+test('G-9 讀文件的文字：狀態碼、登入頁面、空白、未授權都明確報錯；訊息不可以有文件內容、網址、檔案編號', function () {
+  const env = docEnv();
+  const f = env.drive2.addFile({ id: 'SECRETID', text: '中文內容' });
+  assert.strictEqual(env.sandbox.driveExportText_(f.id), '中文內容');
+  [
+    [{ code: 401, body: '不可外洩' }, /狀態碼 401.*重新授權/], [{ code: 404, body: '不可外洩' }, /狀態碼 404，找不到文件/],
+    [{ code: 429, body: '不可外洩' }, /次數太多/], [{ code: 503, body: '不可外洩' }, /狀態碼 503.*稍後再試/], [{ code: 302, body: '不可外洩' }, /狀態碼 302/],
+    [{ code: 200, type: 'text/html; charset=utf-8', body: '不可外洩' }, /登入頁面/],
+    [{ code: 200, type: 'text/plain', body: '\n<!DOCTYPE html><html>不可外洩' }, /登入頁面/],
+    [{ code: 200, body: '' }, /內容是空白/], [{ code: 200, body: '\ufeff\n ' }, /內容是空白/],
+    [new Error('You do not have permission to call UrlFetchApp.fetch. 不可外洩 https://docs.google.com/document/d/SECRETID'), /重新授權/],
+    [new Error('Request failed for https://docs.google.com/document/d/SECRETID 不可外洩'), /連接不到 Google 文件/]
+  ].forEach(function (c, i) {
+    env.drive2.option.reply = function () { if (c[0] instanceof Error) throw c[0]; return c[0]; };
+    let message = '';
+    try { env.sandbox.driveExportText_(f.id); } catch (err) { message = err.message; }
+    assert.ok(c[1].test(message), i + ' ' + message);
+    assert.strictEqual(/外洩|SECRETID|https?:/.test(message), false, i + ' ' + message);
+  });
+  assert.throws(function () { env.sandbox.driveExportText_('../x?a=b'); }, /檔案編號不正確/);
 });
 
 test('G-7 名稱含「職事表」、或者現況文件會被當作指令檔 ⇒ 拒絕', function () {

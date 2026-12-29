@@ -5348,11 +5348,32 @@
       item.appendChild(line);
       if (r.sourceText) { var src = el('div', 'hint'); src.textContent = '原文：' + r.sourceText; item.appendChild(src); }
       (r.lines || []).forEach(function (t) { var d = el('div'); d.textContent = t; item.appendChild(d); });
+      appendChatLinks(item, [r.reply || ''].concat(r.lines || []).join(' '));
       if (r.confirmCode) item.appendChild(buildChatCodeElement(r.confirmCode));
       list.appendChild(item);
     });
     box.appendChild(list);
     return box;
+  }
+
+  /**
+   * 用途：結果內的連結（預覽、Word、PDF、內容表）做成可以按的連結。只接受 Google 的網址；不經 innerHTML。
+   * Args:
+   *   item {HTMLElement}　text {string}
+   * Returns:
+   *   {void}
+   */
+  function appendChatLinks(item, text) {
+    (String(text).match(/https:\/\/(?:docs|drive|script)\.google\.com\/[A-Za-z0-9_\-\/.?=&#%]+/g) || []).forEach(function (url) {
+      var a = el('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = '開啟' + (/\/spreadsheets\//.test(url) ? '內容表' : (/\/\/script\./.test(url) ? '預覽' : '檔案'));
+      var line = el('div');
+      line.appendChild(a);
+      item.appendChild(line);
+    });
   }
 
   /**
@@ -5364,7 +5385,7 @@
    */
   function buildChatCodeElement(code) {
     var d = el('div', 'chat-code');
-    d.textContent = '確認碼 ' + code + '：看清楚影響之後，如果確定要做，請把這 4 個數字告訴 Gemini，用新的批次編號再提交一次。';
+    d.textContent = '確認碼 ' + code + '：看清楚影響之後，如果確定要做，請把這 4 個數字告訴 Gemini，用新的批次編號，把同一行再提交一次，並加上「確認碼=」和這 4 個數字。';
     return d;
   }
 

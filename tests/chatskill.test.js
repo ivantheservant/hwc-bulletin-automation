@@ -2,7 +2,7 @@
 /**
  * tests/chatskill.test.js
  *
- * AI 助手第一階段 E 組：docs/ai/bulletin-chat/SKILL.md 要和程式一致（動作、項目名稱、檔名、範例指令），而且不超過 6,000 字。
+ * AI 助手：docs/ai/bulletin-chat/SKILL.md 要和程式一致（動作、項目名稱、檔名、範例指令），而且不超過 6,000 字。
  *
  * 執行方式：node tests/chatskill.test.js
  */
@@ -37,7 +37,8 @@ test('K-2 範例指令通過系統的格式核對，而且全部是開放的動�
   const labels = plain(S.chatFillFieldDefs_()).map(function (d) { return d.label; });
   b[0].rows.forEach(function (r) {
     assert.strictEqual(r.error, '');
-    if (r.fields.欄位) assert.ok(labels.indexOf(r.fields.欄位) !== -1, r.fields.欄位);
+    if (r.action === '填寫欄位') assert.ok(labels.indexOf(r.fields.欄位) !== -1, r.fields.欄位);
+    else if (r.fields.欄位) assert.ok(S.chatArrangeType_(r.fields.欄位), r.fields.欄位);
   });
 });
 
@@ -51,6 +52,24 @@ test('K-3 每一個開放的動作、每一個項目名稱、換行記號、三�
 test('K-4 必須有的規則：第一行格式、最後更新時間、兩個回覆、下一個訊息、提交位置兩個版本、確認碼要使用者親自說出', function () {
   ['你的要求：……｜主日：……', '最後更新時間', '改動清單', '下一個訊息', 'My Drive 最外層', '「週報交收」資料夾（同工版）', '親自說出 4 個數字', '連同欄頂的日期', '模型選 Auto', '〔複製現況〕', '不可以搜尋 Gmail']
     .forEach(function (s) { assert.ok(TEXT.indexOf(s) !== -1, s); });
+});
+
+test('K-6 第一句已寫明主日和問題就同一個回覆直接回答；「你可以做甚麼」每項有例子；內容表項目只給連結和位置，不寫死連結；發佈用 PDF 的檔名正確', function () {
+  assert.ok(/第一句已寫明主日和問題[^\n]*同一個回覆直接回答/.test(TEXT));
+  const list = TEXT.slice(TEXT.indexOf('**你可以做甚麼**'), TEXT.indexOf('## 三'));
+  const items = list.match(/^  \d+\. .*$/gm);
+  assert.strictEqual(items.length, 10);
+  items.forEach(function (l) { assert.ok(/：「[^」]+」$/.test(l), l); });
+  const part = TEXT.slice(TEXT.indexOf('## 三'), TEXT.indexOf('## 四'));
+  ['家事報告', '代禱事項', '團契聚會', '財政報告', '崇拜人數', '讀經經文', '證道講題', '回應詩歌', '一律不寫指令', '連結', '分頁', '哪一欄'].forEach(function (w) { assert.ok(part.indexOf(w) !== -1, w); });
+  assert.strictEqual(/https?:|docs\.google/.test(TEXT), false);
+  assert.ok(TEXT.indexOf('「' + S.readChatNames_().pdfPrefix + '_主日」') !== -1);
+});
+
+test('K-7 要確認碼的動作和程式的登記表相同', function () {
+  const line = TEXT.split('\n').filter(function (l) { return l.indexOf('**確認碼**') === 0; })[0];
+  const specs = S.chatActionSpecs_();
+  Object.keys(specs).forEach(function (name) { assert.strictEqual(line.indexOf(name) !== -1, specs[name].confirm === true, name); });
 });
 
 test('K-5 用香港書面語；沒有電郵和檔案 ID', function () {

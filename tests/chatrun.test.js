@@ -145,7 +145,7 @@ test('M-2 電郵給我：用現有函式產生 Word，附件只寄給提交人�
   assert.strictEqual(env.mail.calls.length, 2, 'Word 一封、結果一封');
   assert.ok(env.mail.calls[0].attachments.length === 1 && env.mail.calls[0].to === EDITOR);
   assert.strictEqual(env.week(D2).DOC_ID, '');
-  assert.strictEqual(row(env.check(cmd('B2', D2, ['電郵給我｜內容=PDF']))).status, '不合格');
+  assert.strictEqual(row(env.check(cmd('B2', D2, ['電郵給我｜內容=相片']))).status, '不合格');
 });
 
 test('M-3 DRY_RUN=TRUE、不在寄送名單：不寄出，不可以說已寄出', function () {

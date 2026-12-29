@@ -1417,6 +1417,9 @@ function executePublish_(isoDate, blob, options) {
  *   {string}
  */
 function publishCurrentUserEmail_() {
+  // AI 助手自動收件：以已核對的提交人身分執行（src/ChatLog.gs；其他情況一律是空字串）。
+  var acting = chatActorEmail_();
+  if (acting) return acting;
   try {
     return Session.getActiveUser().getEmail() || '';
   } catch (err) {

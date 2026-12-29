@@ -22,7 +22,7 @@ var APP_NAME = '週報系統';
 /** 「關於本系統」對話框顯示的版本字串。 */
 // 2026-11-03（多堂會／其他教會：方便日後支援和更新）：版本號＝部署日期（yyyy.MM.dd，同一日第二次部署加 -2）。
 //    每次改版要同時在 docs/更新說明.md 最上面加一段同一個版本號（tests/version.test.js 守住）。
-var APP_VERSION = '2026.12.29';
+var APP_VERSION = '2026.12.29-2';
 
 /** 本 repo 的網址（公開）。 */
 var REPO_URL = 'https://github.com/ivantheservant/hwc-bulletin-automation';
@@ -876,7 +876,9 @@ var CONFIG_KEYS = Object.freeze({
   CHAT_STATUS_DOC_NAME: 'CHAT_STATUS_DOC_NAME',
   CHAT_STATUS_PAST_WEEKS: 'CHAT_STATUS_PAST_WEEKS',
   CHAT_STATUS_FUTURE_WEEKS: 'CHAT_STATUS_FUTURE_WEEKS',
-  CHAT_STATUS_MAX_CHARS: 'CHAT_STATUS_MAX_CHARS'
+  CHAT_STATUS_MAX_CHARS: 'CHAT_STATUS_MAX_CHARS',
+  // 第二階段：經指令發佈用的 PDF。
+  CHAT_PDF_FILE_PREFIX: 'CHAT_PDF_FILE_PREFIX'
 });
 
 // =====================================================================
@@ -1148,7 +1150,8 @@ var DEFAULTS = Object.freeze([
   { key: CONFIG_KEYS.CHAT_STATUS_DOC_NAME, value: '週報現況', note: 'AI 助手：給 Gemini 閱讀的現況文件名稱（要和 Gemini Skill 寫的相同）' },
   { key: CONFIG_KEYS.CHAT_STATUS_PAST_WEEKS, value: '2', note: 'AI 助手：「週報現況」列出最近多少個已過的主日' },
   { key: CONFIG_KEYS.CHAT_STATUS_FUTURE_WEEKS, value: '6', note: 'AI 助手：「週報現況」列出未來多少個主日' },
-  { key: CONFIG_KEYS.CHAT_STATUS_MAX_CHARS, value: '12000', note: 'AI 助手：「週報現況」最多多少字（最多 12000；教會的免費 Gemini 每個對話容量有限）' }
+  { key: CONFIG_KEYS.CHAT_STATUS_MAX_CHARS, value: '12000', note: 'AI 助手：「週報現況」最多多少字（最多 12000；教會的免費 Gemini 每個對話容量有限）' },
+  { key: CONFIG_KEYS.CHAT_PDF_FILE_PREFIX, value: '週報PDF', note: 'AI 助手：經指令發佈時，只用檔名以這幾個字開頭、並有主日日期的 PDF（放在交收資料夾；要和 Gemini Skill 寫的相同）' }
 ]);
 
 // =====================================================================

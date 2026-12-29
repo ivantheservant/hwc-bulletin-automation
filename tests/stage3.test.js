@@ -712,6 +712,27 @@ test('appsscript.json 的 oauthScopes 有 forms 範圍', function () {
   assert.ok(manifest.oauthScopes.indexOf('https://www.googleapis.com/auth/forms') !== -1);
 });
 
+test('appsscript.json 的 oauthScopes 只有這 8 項（增加權限要先得到 Ivan 批准）', function () {
+  const manifest = JSON.parse(readSrc('src/appsscript.json'));
+  assert.deepStrictEqual(manifest.oauthScopes.map(function (s) { return s.replace('https://www.googleapis.com/auth/', ''); }).sort(),
+    ['drive', 'forms', 'script.container.ui', 'script.external_request', 'script.scriptapp', 'script.send_mail', 'spreadsheets', 'userinfo.email']);
+});
+
+test('連接外部服務只有一處：DriveShared.gs 讀 Google 文件的文字，只連接 docs.google.com；授權不會用在其他地方', function () {
+  const fs = require('fs');
+  const dir = require('path').join(__dirname, '..', 'src');
+  const all = fs.readdirSync(dir).filter(function (f) { return /\.gs$/.test(f); }).map(function (f) {
+    return { file: f, code: fs.readFileSync(dir + '/' + f, 'utf8').split('\n').filter(function (l) { return !/^\s*(\*|\/\/|\/\*)/.test(l); }).join('\n') };
+  });
+  const hits = function (re) { return all.filter(function (x) { return re.test(x.code); }).map(function (x) { return x.file; }); };
+  assert.deepStrictEqual(hits(/UrlFetchApp\s*\./), ['DriveShared.gs']);
+  assert.deepStrictEqual(hits(/getOAuthToken/), ['DriveShared.gs']);
+  const shared = all.filter(function (x) { return x.file === 'DriveShared.gs'; })[0].code;
+  assert.strictEqual((shared.match(/UrlFetchApp\.fetch\(/g) || []).length, 1);
+  assert.ok(/UrlFetchApp\.fetch\('https:\/\/docs\.google\.com\/document\/d\/'/.test(shared));
+  assert.strictEqual(hits(/Files\.export\(/).length, 0);
+});
+
 test('FormApp 只出現在 SpeakerFormIo.gs；那個檔案不碰 DriveApp 也不引用職事表 ID（lint 規則 5）', function () {
   const { lint, FORM_APP_FILES } = require('../tools/lint-readonly-roster.js');
   assert.deepStrictEqual(FORM_APP_FILES, ['SpeakerFormIo.gs']);

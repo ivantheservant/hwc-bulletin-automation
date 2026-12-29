@@ -112,13 +112,13 @@ function runChatInboxCheck_(options) {
   var names = readChatNames_();
   var folder = requireChatFolder_();
   var state = readChatInboxState_();
-  var work = { started: started, handled: 0, waiting: 0, names: names,
-    late: function () { return new Date().getTime() - started > chatTimeBudgetMs_(); } };
+  var work = { started: started, handled: 0, late: 0, names: names,
+    isLate: function () { return new Date().getTime() - started > chatTimeBudgetMs_(); } };
 
   var files = listChatInboxFiles_(folder.id, names, readChatInboxConfig_().hours);
   var todo = files.filter(function (f) { return state.seen[f.id] !== f.modifiedTime; });
   todo.forEach(function (f) { prepareChatInboxFile_(f, started); });
-  var ready = todo.filter(function (f) { if (f.wait) work.waiting++; return !f.wait; });
+  var ready = todo.filter(function (f) { return !f.wait; });
   var open = chatLogHeads_(readChatLog_()).some(isChatHeadOpen_);
 
   var busy = false;
@@ -129,8 +129,8 @@ function runChatInboxCheck_(options) {
       if (!o.manual && !readChatInboxConfig_().enabled) return;    // 剛剛被關閉。
       closeBrokenChatBatches_(files, work);
       ready.forEach(function (f) {
-        if (work.late()) { work.waiting++; return; }
-        if (processChatInboxFile_(f, work)) state.seen[f.id] = f.modifiedTime; else work.waiting++;
+        if (work.isLate()) { work.late++; return; }
+        if (processChatInboxFile_(f, work)) state.seen[f.id] = f.modifiedTime; else work.late++;
       });
     }, function () { busy = true; });
   }
@@ -139,9 +139,19 @@ function runChatInboxCheck_(options) {
   var seen = {};
   files.filter(function (f) { return state.seen[f.id]; }).slice(-CHAT_INBOX_SEEN_MAX_).forEach(function (f) { seen[f.id] = state.seen[f.id]; });
   var text = busy ? '有另一個動作正在進行，下一次再檢查'
-    : (work.handled ? '處理了 ' + work.handled + ' 批' : '沒有新的指令') + (work.waiting ? '；有 ' + work.waiting + ' 個檔案未寫完或時間不夠，下一次再處理' : '');
+    : (work.handled ? '處理了 ' + work.handled + ' 批' : (todo.length ? '未有處理任何指令' : '沒有新的指令'))
+      + (work.late ? '；時間不夠，有 ' + work.late + ' 個檔案下一次再處理' : '') + chatInboxWaitText_(todo.filter(function (f) { return f.wait; }));
   writeChatInboxState_({ at: started, text: text, seen: seen });
   return { text: text, handled: work.handled };
+}
+
+/** 用途：未處理的檔案：逐個寫明檔名和原因（最多三個）。純函式。 */
+function chatInboxWaitText_(files) {
+  if (!files.length) return '';
+  return '；有 ' + files.length + ' 個檔案未處理，下一次再看：' + files.slice(0, 3).map(function (f) {
+    var title = f.name;
+    return '「' + title.slice(0, 40) + '」' + f.waitReason;
+  }).join('；') + (files.length > 3 ? '；另外還有 ' + (files.length - 3) + ' 個' : '');
 }
 
 /**
@@ -175,7 +185,7 @@ function describeChatInboxFile_(f) {
 
 /**
  * 用途：核對檔案可不可以相信，然後讀內容。結果寫在 `file`：`stop`＝整個檔案不執行的原因；`wait`＝未寫完，下一次再看；
- *   `batches`＝抽出的批次。不相信的檔案連內容都不讀。
+ *   `waitReason`＝原因（不可以有檔案內容）；`batches`＝抽出的批次。不相信的檔案連內容都不讀。
  * Args:
  *   file {Object}　nowMs {number}
  * Returns:
@@ -184,6 +194,7 @@ function describeChatInboxFile_(f) {
 function prepareChatInboxFile_(file, nowMs) {
   file.stop = '';
   file.wait = false;
+  file.waitReason = '';
   file.batches = [];
   if (!file.owner) file.stop = '讀不到檔案的擁有人';
   else if (!isChatEditor_(file.owner)) file.stop = '檔案擁有人不在填寫介面「可以修改」的名單內';
@@ -191,6 +202,7 @@ function prepareChatInboxFile_(file, nowMs) {
   if (file.stop) return;
   var old = nowMs - new Date(file.modifiedTime).getTime() > CHAT_INBOX_WAIT_MS_;
   var problem = '';
+  var giveUp = '仍然不完整';
   try {
     var text = file.mimeType === CHAT_MIME_.TEXT ? driveReadTextFile_(file.id) : driveExportText_(file.id);
     file.batches = extractChatBatches_(text);
@@ -198,13 +210,26 @@ function prepareChatInboxFile_(file, nowMs) {
     else {
       // 讀的期間檔案有改動 ⇒ 下一次再看。
       var now = describeChatInboxFile_(driveGetFileFields_(file.id, CHAT_INBOX_FILE_FIELDS_));
-      if (now.modifiedTime !== file.modifiedTime || now.editor !== file.editor || now.owner !== file.owner) { file.wait = true; return; }
+      if (now.modifiedTime !== file.modifiedTime || now.editor !== file.editor || now.owner !== file.owner) {
+        file.wait = true;
+        file.waitReason = '檢查期間有改動';
+        return;
+      }
     }
   } catch (err) {
-    problem = '讀不到檔案內容：' + ((err && err.message) ? err.message : String(err));
+    if (err && err.code === 'CHAT_DOC_EMPTY') problem = '未寫完：' + err.message;
+    else {
+      // 只用系統自己寫的原因：Google 的錯誤訊息可能有檔案內容。
+      problem = '讀不到檔案內容：' + (err && err.code === 'CHAT_DOC_READ' ? err.message : '雲端硬碟沒有回覆，或者檔案格式不正確');
+      giveUp = '仍然讀不到';
+    }
   }
   if (!problem) return;
-  if (old) file.stop = problem + '；等了 30 分鐘仍然不完整'; else file.wait = true;
+  if (old) file.stop = problem + '；等了 30 分鐘' + giveUp;
+  else {
+    file.wait = true;
+    file.waitReason = problem;
+  }
 }
 
 /** 用途：這一批還要處理：做到一半，或者中途停止。純函式。 */
@@ -227,7 +252,7 @@ function processChatInboxFile_(file, work) {
     var log = readChatLog_();
     var head = chatLogHeads_(log).filter(function (r) { return r.FILE_ID === file.id && r.SOURCE_BATCH_ID === batch.id && r.CONTENT_HASH === hash; })[0] || null;
     if (head && head.STATUS !== CHAT_STATUS_.PARTIAL) continue;              // 這個檔案的這一批已經做過。
-    if (work.late()) return false;
+    if (work.isLate()) return false;
     if (runChatInboxBatch_(file, batch, hash, head, log, work) === CHAT_STATUS_.PARTIAL) return false;
   }
   return true;
@@ -241,7 +266,7 @@ function processChatInboxFile_(file, work) {
  *   {string} 整批的狀態。
  */
 function runChatInboxBatch_(file, batch, hash, head, log, work) {
-  var ctx = { email: file.owner, fileId: file.id, fileName: file.name, late: work.late };
+  var ctx = { email: file.owner, fileId: file.id, fileName: file.name, late: work.isLate };
   var plan = null;
   var status = withChatActor_(file.owner, function () {
     plan = planChatBatch_(batch, log, head ? { resume: head } : {});
@@ -375,7 +400,7 @@ function removeChatInboxTriggers_() {
 }
 
 /**
- * 用途：填寫介面自動收件一區的資料。**唯讀。** 不包括任何人的電郵。
+ * 用途：填寫介面自動收件一區的資料。**唯讀。** 不包括任何人的電郵。每次都即場讀一次「週報現況」，不顯示以前記下的錯誤。
  * Args: （無）
  * Returns:
  *   {{ok:boolean, data:Object, error?:Object}}
@@ -387,7 +412,7 @@ function apiGetChatInboxPanel() {
     var doc = readChatStatusState_();
     var out = { enabled: cfg.enabled, installed: null, minutes: cfg.minutes, folderUrl: '', folderProblem: '',
       lastCheck: state.at ? chatTimeText_(state.at) : '', lastText: state.text,
-      docUpdated: doc.at ? chatTimeText_(doc.at) : '', docError: doc.error, readError: doc.readError || '', dryRun: isDryRun_() };
+      docUpdated: doc.at ? chatTimeText_(doc.at) : '', docError: doc.error, readError: chatDocReadProblem_(doc), dryRun: isDryRun_() };
     try {
       out.installed = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === CHAT_INBOX_TRIGGER_HANDLER_; });
     } catch (err) {

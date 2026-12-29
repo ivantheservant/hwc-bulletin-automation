@@ -74,6 +74,17 @@ test('P-6 看不懂的項目、同一項寫兩次而內容不同 ⇒ 那一行�
   assert.strictEqual(b[0].rows[2].error, '');
 });
 
+test('P-10 Gemini 真實建立的文件：三行合併成一段；「#完」前面沒有空格、有反斜線亦分得開', function () {
+  const env = makeChatEnv();
+  [' #完', '#完', ' \\#完'].forEach(function (end) {
+    const got = plain(env.sandbox.extractChatBatches_('#指令｜B1｜' + D2 + '｜操作者=某某 1｜查詢欠缺' + end + '｜B1｜最後編號 1'));
+    assert.strictEqual(got.length, 1, end);
+    assert.strictEqual(got[0].unfinished, false, end);
+    assert.strictEqual(got[0].operator, '某某', end);
+    assert.deepStrictEqual(got[0].rows.map(function (r) { return [r.no, r.action, r.error]; }), [[1, '查詢欠缺', '']], end);
+  });
+});
+
 test('P-7 同一段文字內同一批次出現兩次，只處理第一次；內容摘要不受空白影響、內容不同就不同', function () {
   const one = cmd('B1', D2, ['填寫欄位｜欄位=序樂｜內容=甲']);
   const b = parse(one + '\n' + one);
@@ -104,7 +115,7 @@ test('C-1 〔核對〕只讀：不寫任何工作表、不寄信', function () {
 
 test('C-2 不認識的動作、不開放的動作：不合格並寫明，合格的行照樣可以執行', function () {
   const env = makeChatEnv();
-  const res = env.check(cmd('B1', D2, ['發佈', '寄出週報', '重設整週', '建立特別崇拜', '封存', '更改Config', '更改權限', '做個蛋糕', '填寫欄位｜欄位=序樂｜內容=甲']));
+  const res = env.check(cmd('B1', D2, ['封存', '更改Config', '更改權限', '更改觸發器', '更改系統設定', '更改內容表', '更改職事表', '做個蛋糕', '填寫欄位｜欄位=序樂｜內容=甲']));
   const rows = res.data.batches[0].rows;
   rows.slice(0, 7).forEach(function (r) {
     assert.strictEqual(r.status, '不合格', r.action);
@@ -115,21 +126,21 @@ test('C-2 不認識的動作、不開放的動作：不合格並寫明，合格�
   assert.strictEqual(res.data.readyCount, 1);
 });
 
-test('C-3 內容表為來源的欄位一律不開放，並寫明原因；版面類欄位亦不開放', function () {
+test('C-3 內容表為來源的欄位一律不開放，並寫明原因；系統內部格式的欄位要用專門的動作', function () {
   const env = makeChatEnv();
   ['家事報告', '代禱事項', '團契聚會', '財政報告', '奉獻', '證道講題', '讀經經文', '回應詩歌', '英語堂崇拜人數', '人數統計日期'].forEach(function (f) {
     const r = row(env.check(cmd('B1', D2, ['填寫欄位｜欄位=' + f + '｜內容=甲'])));
     assert.strictEqual(r.status, '不合格', f);
     assert.ok(/內容表/.test(r.reply), f + '：' + r.reply);
   });
-  assert.ok(/版面/.test(row(env.check(cmd('B1', D2, ['填寫欄位｜欄位=程序範本｜內容=甲']))).reply));
+  assert.ok(/排列次序/.test(row(env.check(cmd('B1', D2, ['填寫欄位｜欄位=清單次序與刪除（這一週）｜內容=甲']))).reply));
   assert.ok(/沒有「幸運數字」/.test(row(env.check(cmd('B1', D2, ['填寫欄位｜欄位=幸運數字｜內容=7']))).reply));
 });
 
-test('C-4 開放的欄位剛好是填寫介面可以改的欄位，減去三個版面欄位；沒有一個由內容表接管', function () {
+test('C-4 開放的欄位剛好是填寫介面可以改的欄位，減去兩個系統內部格式的欄位；沒有一個由內容表接管', function () {
   const keys = plain(S.chatFillFieldDefs_()).map(function (d) { return d.key; });
   assert.deepStrictEqual(keys, plain(S.webAppEditableWeekFieldKeys_()).filter(function (k) {
-    return ['PROGRAM_TEMPLATE_ID', 'PROGRAM_EDITS', 'LIST_ARRANGEMENT'].indexOf(k) === -1;
+    return ['PROGRAM_EDITS', 'LIST_ARRANGEMENT'].indexOf(k) === -1;
   }));
   const owned = plain(S.contentSheetOwnedWeekKeysDerived_());
   keys.forEach(function (k) { assert.strictEqual(owned.indexOf(k), -1, k + ' 由內容表匯入，不可以開放'); });
@@ -167,10 +178,10 @@ test('C-7 同一欄寫兩次 ⇒ 有矛盾，兩行都不執行；其他行不�
   assert.deepStrictEqual(rows.map(function (r) { return r.status; }), ['有矛盾', '有矛盾', '可以執行']);
 });
 
-test('C-8 系統沒有的主日、沙盒季度、特別崇拜 ⇒ 整批不執行', function () {
+test('C-8 系統沒有的主日、沙盒季度、已取消的特別崇拜 ⇒ 整批不執行', function () {
   const env = makeChatEnv({ weekRows: [
     { SERVICE_DATE: D1, QUARTER_ID: '2030T1', STATUS: 'DRAFT' },
-    { SERVICE_DATE: D2, QUARTER_ID: '2027T4', STATUS: 'DRAFT', SERVICE_KIND: 'SPECIAL', SPECIAL_TYPE: '感恩崇拜' }
+    { SERVICE_DATE: D2, QUARTER_ID: '2027T4', STATUS: 'DRAFT', SERVICE_KIND: 'SPECIAL_CANCELLED', SPECIAL_TYPE: '感恩崇拜' }
   ] });
   assert.ok(/系統沒有/.test(env.check(cmd('B1', '2027-12-05', ['查詢欠缺'])).data.batches[0].error));
   assert.ok(/系統沒有/.test(env.check(cmd('B1', D1, ['查詢欠缺'])).data.batches[0].error));

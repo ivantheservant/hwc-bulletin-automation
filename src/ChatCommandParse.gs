@@ -16,16 +16,38 @@
 'use strict';
 
 /** 指令一行可以有的項目。其他名稱一律當作看不懂，不可以猜。 */
-var CHAT_FIELDS_ = Object.freeze({ TARGET: '欄位', WAS: '原本', CONTENT: '內容', SOURCE_TEXT: '原文' });
+var CHAT_FIELDS_ = Object.freeze({
+  TARGET: '欄位', WAS: '原本', CONTENT: '內容', SOURCE_TEXT: '原文',
+  // 第二階段：加入程序的位置和立坐；寄出的收件人和附件；確認碼。
+  POSITION: '位置', POSTURE: '立坐', RECIPIENT: '收件人', ATTACH: '附件', CODE: '確認碼'
+});
 
-/** 第一階段開放的動作。**唯一一份**：核對、「週報現況」的說明、測試都由這裏取。 */
+/** 開放的動作的名稱。**唯一一份**；怎樣核對和執行見 `chatActionSpecs_()`（src/ChatActions.gs）。 */
 var CHAT_ACTIONS_ = Object.freeze({
   QUERY_WEEK: '查詢主日',
   QUERY_MISSING: '查詢欠缺',
+  QUERY_DIFF: '查詢職事表分歧',
+  QUERY_VERSIONS: '查詢版本記錄',
+  QUERY_PUBLISH: '查詢發佈狀態',
+  PREVIEW: '預覽連結',
   FILL: '填寫欄位',
+  DUTY: '更改事奉人員',
   ROSTER: '更新事奉名單',
+  ORDER: '排列次序',
+  HIDE: '移除項目',
+  SHOW: '放回項目',
+  ADD: '加入程序',
+  IMPORT: '由內容表匯入',
+  FILE: '製作檔案',
   MAIL: '電郵給我',
-  RESTORE: '還原批次'
+  SEND: '寄出通知',
+  PUBLISH: '發佈',
+  RESTORE: '還原批次',
+  RESTORE_VERSION: '還原版本',
+  RESET: '重設這一週',
+  SPECIAL_ADD: '建立特別崇拜',
+  SPECIAL_SOURCE: '特別崇拜內容來源',
+  SPECIAL_CANCEL: '取消特別崇拜'
 });
 
 /** 一批最多多少行（免得一次貼上過多內容，超過單次執行的時間）。 */
@@ -73,7 +95,7 @@ function cleanChatLine_(line) {
 
 /**
  * 用途：拆成一行一行。AI 寫入文件時，有時把全部換行合併成一段，所以不可以只靠換行：「#指令」「#完」，以及
- *   「編號｜已知動作」都是一行的開始（要對到動作名稱，才不會把原文內的數字當作新一行）。純函式。
+ *   「編號｜已知動作」都是一行的開始（要對到動作名稱，才不會把原文內的數字當作新一行）。「#指令」「#完」前面沒有空格亦分得開。純函式。
  * Args:
  *   text {*}
  * Returns:
@@ -83,7 +105,7 @@ function splitChatLines_(text) {
   var names = Object.keys(CHAT_ACTIONS_).map(function (k) { return CHAT_ACTIONS_[k]; }).join('|');
   var row = new RegExp('(\\s)([0-9０-９]+\\s*[.、)）]?\\s*[｜|]\\s*(?:' + names + ')\\s*(?=[｜|]|\\s|$))', 'g');
   return String(text === null || text === undefined ? '' : text)
-    .replace(/\s(?=\\*[#＃]\s*(?:指令|完)\s*[｜|]\s*[A-Za-z0-9Ａ-Ｚａ-ｚ０-９])/g, '\n')
+    .replace(/[\s\\]*(?=[#＃]\s*(?:指令|完)\s*[｜|]\s*[A-Za-z0-9Ａ-Ｚａ-ｚ０-９])/g, '\n')
     .replace(row, '\n$2')
     .split(/[\r\n\u000b\u2028\u2029]+/);
 }
@@ -257,9 +279,11 @@ function isChatTextUnfinished_(batches) {
  */
 function chatBatchHash_(batch) {
   return chatHash_(JSON.stringify([batch.isoDate, batch.rows.map(function (r) {
-    return [r.no, chatKey_(r.action), r.error].concat([CHAT_FIELDS_.TARGET, CHAT_FIELDS_.WAS, CHAT_FIELDS_.CONTENT].map(function (k) {
-      return chatHalfWidth_(r.fields[k] === undefined ? '' : r.fields[k]).replace(/\s+/g, ' ').trim();
-    }));
+    function text(k) { return chatHalfWidth_(r.fields[k] === undefined ? '' : r.fields[k]).replace(/\s+/g, ' ').trim(); }
+    // 第二階段的項目有寫才計：第一階段記下的內容摘要要保持不變，舊批次仍然認得出。
+    var more = [CHAT_FIELDS_.POSITION, CHAT_FIELDS_.POSTURE, CHAT_FIELDS_.RECIPIENT, CHAT_FIELDS_.ATTACH, CHAT_FIELDS_.CODE]
+      .filter(function (k) { return text(k) !== ''; }).map(function (k) { return k + '=' + text(k); });
+    return [r.no, chatKey_(r.action), r.error].concat([CHAT_FIELDS_.TARGET, CHAT_FIELDS_.WAS, CHAT_FIELDS_.CONTENT].map(text), more);
   })]));
 }
 

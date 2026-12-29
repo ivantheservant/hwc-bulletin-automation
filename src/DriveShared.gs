@@ -540,33 +540,68 @@ function driveRemovePermission_(fileId, permissionId) {
 }
 
 /**
- * 用途：一份 Google 文件的純文字內容。
+ * 用途：讀 Google 文件失敗的錯誤。訊息由系統自己寫，不可以有文件內容、網址或檔案 ID（會顯示在填寫介面和寄給同工）。
+ * Args:
+ *   message {string}　code {string=} 預設 `CHAT_DOC_READ`。
+ * Returns:
+ *   {Error}
+ */
+function driveExportError_(message, code) {
+  var err = new Error(message);
+  err.code = code || 'CHAT_DOC_READ';
+  return err;
+}
+
+/**
+ * 用途：一份 Google 文件的純文字內容。**只讀。**
  *
- *   ⚠️ 用 Drive 進階服務的匯出，只需要本專案已有的雲端硬碟權限。`DocumentApp` 要加「文件」權限、`UrlFetchApp` 要加
- *   「連接外部服務」權限，所以不用。這個匯出在真實環境未驗證過（只有假環境的測試），所以回傳的不是文字就明確拋錯，
- *   不可以當作空白檔案；填寫介面會顯示讀不讀得到（`checkChatDocReadable_()`）。
+ *   ⚠️ 不可以改回 `Drive.Files.export()`：真實環境會把文件內容當作錯誤訊息拋出（Response Code: 200，內容是亂碼）。
+ *   這裏和職事表系統的做法相同，要有「連接外部服務」權限（`script.external_request`）。
+ *   ⚠️ 只可以連接 docs.google.com，因為請求附有系統帳戶的授權。錯誤訊息一律由 `driveExportError_()` 寫。
  * Args:
  *   fileId {string}
  * Returns:
- *   {string}
+ *   {string} 去掉開頭的 BOM。
  * Raises:
- *   Error 讀不到，或者回傳的不是內容。
+ *   Error（`code:'CHAT_DOC_READ'`）連接不到、狀態碼不是 200、回傳的是網頁（例如登入頁面）。
+ *   Error（`code:'CHAT_DOC_EMPTY'`）內容是空白。
  */
 function driveExportText_(fileId) {
   var id = String(fileId || '').trim();
-  var firstError = '';
-  // 兩種寫法都試：進階服務的版本不同，未必都接受 `alt`。
-  var attempts = [driveSharedOptions_({ alt: 'media' }), driveSharedOptions_()];
-  for (var i = 0; i < attempts.length; i++) {
-    try {
-      var result = Drive.Files.export(id, 'text/plain', attempts[i]);
-      if (typeof result === 'string') return result;
-      if (result && typeof result.getDataAsString === 'function') return result.getDataAsString('UTF-8');
-    } catch (err) {
-      firstError = firstError || ((err && err.message) ? err.message : String(err));
-    }
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw driveExportError_('檔案編號不正確');
+  var res = null;
+  try {
+    res = UrlFetchApp.fetch('https://docs.google.com/document/d/' + id + '/export?format=txt',
+      { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  } catch (err) {
+    // 原來的訊息可能有網址，不可以照抄；只分辨是不是未授權。
+    throw driveExportError_(/permission|authori[sz]|external_request|權限|授權/i.test(String((err && err.message) || err))
+      ? '未有「連接外部服務」權限，請管理員在試算表按「' + AUTHORIZE_MENU_LABEL_ + '」' : '連接不到 Google 文件，請稍後再試');
   }
-  throw new Error(firstError || '雲端硬碟沒有回傳文件的內容');
+  var status = Number(res.getResponseCode());
+  if (status !== 200) {
+    var hint = { 401: '，授權無效，請管理員在試算表按「' + AUTHORIZE_MENU_LABEL_ + '」', 403: '，系統帳戶沒有權限閱讀', 404: '，找不到文件', 429: '，讀取次數太多，請稍後再試' }[status];
+    throw driveExportError_('Google 文件回覆狀態碼 ' + status + (hint || (status >= 500 ? '，Google 暫時出現問題，請稍後再試' : '')));
+  }
+  var blob = res.getBlob();
+  var text = String(blob.getDataAsString('UTF-8') || '').replace(/^\ufeff/, '');
+  if (/html/i.test(String(blob.getContentType() || '')) || /^\s*<(?:!doctype\s+html|html)[\s>]/i.test(text)) {
+    throw driveExportError_('Google 回傳的是網頁（多數是登入頁面），不是文件的文字');
+  }
+  if (text.replace(/[\s\ufeff]+/g, '') === '') throw driveExportError_('文件內容是空白', 'CHAT_DOC_EMPTY');
+  return text;
+}
+
+/**
+ * 用途：「檢查授權範圍」用：試探有沒有「連接外部服務」權限。只組成請求，不會真的連接。
+ * Args: （無）
+ * Returns:
+ *   {void}
+ * Raises:
+ *   Error 未授權。
+ */
+function probeUrlFetchAccess_() {
+  UrlFetchApp.getRequest('https://docs.google.com/');
 }
 
 /**
@@ -580,4 +615,42 @@ function driveExportText_(fileId) {
  */
 function driveReadTextFile_(fileId) {
   return DriveApp.getFileById(String(fileId || '').trim()).getBlob().getDataAsString('UTF-8');
+}
+
+/**
+ * 用途：一個檔案的內容（二進位）。
+ * Args:
+ *   fileId {string}
+ * Returns:
+ *   {Blob}
+ * Raises:
+ *   Error 讀不到。
+ */
+function driveReadFileBlob_(fileId) {
+  return DriveApp.getFileById(String(fileId || '').trim()).getBlob();
+}
+
+/**
+ * 用途：把 Word 轉成 PDF：先轉成一份暫時的 Google 文件，再匯出 PDF，然後把暫時的文件丟入垃圾桶。
+ *
+ *   ⚠️ 只用已有的雲端硬碟權限。Google 文件排版和 Word 不完全相同，所以 PDF 只供閱讀和一般列印；正式發佈仍然用同工
+ *   由 Word 另存的 PDF。真實環境未驗證過（只有假環境的測試）。
+ * Args:
+ *   docxBlob {Blob}　pdfName {string}
+ * Returns:
+ *   {Blob} `application/pdf`。
+ * Raises:
+ *   Error 轉換不到。
+ */
+function driveConvertDocxToPdf_(docxBlob, pdfName) {
+  var tempId = driveCreateFile_({ name: '（系統轉換 PDF 用，可以刪除）' + pdfName, mimeType: 'application/vnd.google-apps.document' }, docxBlob);
+  try {
+    return DriveApp.getFileById(tempId).getAs('application/pdf').setName(pdfName);
+  } finally {
+    try {
+      Drive.Files.update({ trashed: true }, tempId, null, driveSharedOptions_());
+    } catch (err) {
+      // 丟不到只是多一個暫時檔案，名稱已經寫明可以刪除。
+    }
+  }
 }

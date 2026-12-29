@@ -4,7 +4,7 @@
  *
  * AI 助手第一階段：假的雲端硬碟（進階服務 v3 的形狀），支援按查詢列出、建立、更新、匯出文字、共用。
  * 每一個檔案有擁有人、最後修改的人、建立和修改時間。找不到的檔案交給 makeWordEnv() 原來的假 Drive。
- * ⚠️ 這只是替身：真環境的 `Drive.Files.export` 能不能讀到文字，要由 Ivan 部署後核對。
+ * 讀 Google 文件的文字經假的 `UrlFetchApp`；`Drive.Files.export` 在真實環境用不到，所以一呼叫就失敗。
  */
 
 'use strict';
@@ -15,12 +15,12 @@ const DOC = 'application/vnd.google-apps.document';
 /**
  * Args:
  *   env {Object} `makeChatEnv()` 的結果；會換掉 `env.sandbox.Drive`。
- *   options {{account:string=, exportFails:boolean=}=}
+ *   options {{account:string=, reply:function(string):Object=}=} `reply(檔案 ID)` 代替正常回覆：`{code, type, body}`，或者自己拋錯。
  * Returns:
  *   {{files:Object, addFile:function, exports:number, created:Object[], option:Object}}
  */
 function installChatDrive(env, options) {
-  const o = Object.assign({ account: 'tester@x.com', exportFails: false }, options || {});
+  const o = Object.assign({ account: 'tester@x.com', reply: null }, options || {});
   const files = {};
   const original = env.sandbox.Drive;
   const api = { files: files, created: [], updates: [], notified: [], option: o, exported: [] };
@@ -87,6 +87,7 @@ function installChatDrive(env, options) {
         needShared(args, 'update');
         if (!files[id]) return original.Files.update(resource, id, blob, args);
         if (o.updateFails) throw new Error('假的更新失敗');
+        if (resource && resource.trashed === true) { files[id].trashed = true; return { id: id }; }
         files[id].text = blob.getDataAsString();
         files[id].modifiedTime = new Date().toISOString();
         api.updates.push(id);
@@ -94,10 +95,7 @@ function installChatDrive(env, options) {
       },
       export: function (id, mime, args) {
         needShared(args, 'export');
-        if (o.exportFails) throw new Error('假的匯出失敗');
-        if (!files[id]) throw new Error('File not found: ' + id);
-        api.exported.push(id);
-        return { getDataAsString: function () { return '﻿' + files[id].text; } };
+        throw new Error('真實環境不可以用 Drive.Files.export');
       }
     },
     Permissions: {
@@ -114,6 +112,28 @@ function installChatDrive(env, options) {
       }
     }
   };
+  env.sandbox.UrlFetchApp = {
+    fetch: function (url, args) {
+      const m = /^https:\/\/docs\.google\.com\/document\/d\/([A-Za-z0-9_-]+)\/export\?format=txt$/.exec(url);
+      if (!m) throw new Error('不可以連接其他網址');
+      if (!args || !args.headers || args.headers.Authorization !== 'Bearer 假的授權' || args.muteHttpExceptions !== true) throw new Error('請求的設定不正確');
+      const f = files[m[1]];
+      const r = o.reply ? o.reply(m[1]) : (f ? { code: 200, body: '\ufeff' + f.text } : { code: 404, type: 'text/html', body: '<html>' });
+      api.exported.push(m[1]);
+      return {
+        getResponseCode: function () { return r.code; },
+        getBlob: function () {
+          return {
+            getContentType: function () { return r.type || 'text/plain'; },
+            getDataAsString: function (charset) { if (charset !== 'UTF-8') throw new Error('要用 UTF-8 解碼'); return r.body; }
+          };
+        }
+      };
+    },
+    getRequest: function () { return {}; }
+  };
+  if (!env.sandbox.ScriptApp) env.sandbox.ScriptApp = {};
+  env.sandbox.ScriptApp.getOAuthToken = function () { return '假的授權'; };
   api.addFile = make;
   return api;
 }

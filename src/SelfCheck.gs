@@ -1155,6 +1155,7 @@ function authorizationScopeProbes_() {
     { item: 'MailApp（寄信配額查詢）', probe: function () { MailApp.getRemainingDailyQuota(); } },
     { item: 'ScriptApp（觸發器清單）', probe: function () { ScriptApp.getProjectTriggers(); } },
     { item: 'FormApp（講員表格）', probe: function () { probeFormsAccess_(); } },
+    { item: 'UrlFetchApp（連接外部服務，AI 助手讀取 Google 文件）', probe: function () { probeUrlFetchAccess_(); } },
     { item: 'Session（目前用戶）', probe: function () { Session.getActiveUser().getEmail(); } }
   ];
 }

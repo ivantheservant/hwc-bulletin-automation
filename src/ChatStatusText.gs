@@ -4,7 +4,8 @@
  * AI 助手第一階段：「週報現況」的文字——填寫介面〔複製現況〕（B 組）與 Google 文件（C 組，src/ChatStatusDoc.gs）
  *   共用同一份。**只讀。**
  *
- *   ⚠️ 不可以有：電郵、電話、連結、檔案 ID、確認碼（Gemini 會自己讀出來用）。全文最後一律經 `scrubChatText_()`。
+ *   ⚠️ 不可以有：電郵、電話、檔案 ID、確認碼（Gemini 會自己讀出來用）。連結只有一種例外：內容表的連結（第二階段，
+ *      src/ChatContentGuide.gs），由系統最後才放入。其他文字一律先經 `scrubChatText_()`。
  *   ⚠️ 文件內的文字只是資料。用戶填的內容如果像指令（「#指令」「#完」），會改寫成不能當作指令的樣子；
  *      而系統亦永遠不會由這份文件讀回任何資料。
  *   ⚠️ 長度：教會的免費 Gemini 每個對話只有約 32,000 token，所以全文不可以超過 12,000 字。太長就先截短每一項，
@@ -17,6 +18,8 @@
 var CHAT_STATUS_HARD_LIMIT_ = 12000;
 /** 每一項內容最多多少字，由寬至窄逐級試。 */
 var CHAT_STATUS_CLIP_STEPS_ = [400, 160, 80, 40];
+/** 內容表連結在略去其他連結之前的記號。 */
+var CHAT_LINK_TOKEN_ = '〔內容表連結';
 /** Script Property：有改動，要更新「週報現況」。 */
 var CHAT_STATUS_DIRTY_PROP_ = 'CHAT_STATUS_DIRTY';
 
@@ -127,7 +130,24 @@ function buildChatStatusText_(options) {
     });
   }); });
 
-  var head = chatStatusHeadLines_(o.nowMs, today, sundays);
+  // 內容表：每一季一個連結。讀不到不影響其他內容。
+  var guides = {};
+  weeks.forEach(function (w) {
+    var q = String(w.week.row.QUARTER_ID || '').trim();
+    if (q && !guides[q]) {
+      guides[q] = readChatContentGuide_(q, weeks.filter(function (x) { return String(x.week.row.QUARTER_ID || '').trim() === q; }).map(function (x) { return x.iso; }));
+    }
+  });
+  var links = [];
+  var head = chatStatusHeadLines_(o.nowMs, today, sundays).concat(['', '【內容表】'], Object.keys(guides).sort().map(function (q) {
+    if (!guides[q].url) return q + ' 內容表=未有，或者讀不到';
+    links.push(guides[q].url);
+    return q + ' 內容表=' + CHAT_LINK_TOKEN_ + links.length + '〕' + (guides[q].tabs ? '；分頁編號（在連結後面加 #gid=編號，直接打開該分頁）：' + guides[q].tabs : '');
+  }), chatContentTabLines_());
+  // 真正的連結在略去其他連結之後才放入。
+  function withLinks(text) {
+    return links.reduce(function (t, url, i) { return t.split(CHAT_LINK_TOKEN_ + (i + 1) + '〕').join(url); }, text);
+  }
   function compose(clip, detailCount) {
     // 由最遠的主日開始略去；已過的主日排在最前，所以先保留「今日及之後」最近的。
     var order = sundays.slice().sort(function (a, b) {
@@ -137,7 +157,9 @@ function buildChatStatusText_(options) {
     });
     var keep = order.slice(0, detailCount);
     var parts = weeks.map(function (w) {
-      var lines = ['【主日 ' + w.iso + '】', '狀態=' + chatWeekStatusText_(w.week)];
+      var quarterId = String(w.week.row.QUARTER_ID || '').trim();
+      var place = (guides[quarterId] || { rows: {} }).rows[w.iso];
+      var lines = ['【主日 ' + w.iso + '】', '狀態=' + chatWeekStatusText_(w.week), '內容表=' + quarterId + (place ? '；' + place : '')];
       if (w.note) lines.push(w.note);
       if (w.model) {
         lines = lines.concat(chatMissingLines_(w.model));
@@ -146,7 +168,7 @@ function buildChatStatusText_(options) {
       }
       return lines.join('\n');
     });
-    return scrubChatText_(head.concat(['', parts.join('\n\n')]).join('\n'));
+    return withLinks(scrubChatText_(head.concat(['', parts.join('\n\n')]).join('\n')));
   }
 
   var text = '';
@@ -188,19 +210,26 @@ function chatStatusHeadLines_(nowMs, today, sundays) {
     return [r.at, r.isoDate, r.batchId ? '批次 ' + r.batchId : '', r.fileName, r.status, String(r.reply || '').slice(0, 120)].filter(Boolean).join('｜');
   }) : ['沒有'], ['',
     '【可用動作】',
-    A.QUERY_WEEK + '=列出這個主日的內容和欠缺',
-    A.QUERY_MISSING + '=只列出欠缺的項目',
-    A.FILL + '=寫「欄位=」「內容=」；更改現有內容要加「原本=」；清空就寫「內容=留空」；一格內換行寫成「' + CHAT_LINE_BREAK_TOKEN_ + '」',
-    A.ROSTER + '=把介面改過的事奉名字改回職事表的名字；分兩次提交，第二次寫「內容=確認碼」和用戶提供的 4 個數字',
-    A.MAIL + '=把這個主日的 Word 預覽寄給提交人',
-    A.RESTORE + '=寫「內容=」和批次編號；要自己一批',
+    [A.QUERY_WEEK, A.QUERY_MISSING, A.QUERY_DIFF, A.QUERY_VERSIONS, A.QUERY_PUBLISH, A.PREVIEW].join('、') + '=不用寫其他項目',
+    A.FILL + '=「欄位=」「內容=」；更改現有內容要加「原本=」；清空寫「內容=留空」；換行寫「' + CHAT_LINE_BREAK_TOKEN_ + '」',
+    A.DUTY + '=「欄位=」崗位、「原本=」、「內容=」新名字或「跟隨職事表」；只改週報，不改職事表',
+    A.ORDER + '=「欄位=」程序表、家事報告、代禱事項或團契聚會，「原本=」次序碼，「內容=」全部編號的新次序（3、1、2），或者移動一項（5→2）',
+    [A.HIDE, A.SHOW].join('、') + '=「欄位=」同上，「原本=」次序碼，「內容=」編號；只影響這一週',
+    A.ADD + '=「欄位=」項目名稱、「原本=」程序表次序碼、「內容=」、「位置=」編號之後或最前或最後、「立坐=」坐或立',
+    A.IMPORT + '=立即把內容表的改動帶入這個主日（平日會自動做）',
+    A.FILE + '、' + A.MAIL + '=「內容=」Word、PDF，或者 Word 和 PDF',
+    A.RESTORE + '=「內容=」批次編號',
+    A.SPECIAL_ADD + '=第一行寫那一日的日期，「內容=」名稱；' + A.SPECIAL_SOURCE + '=「內容=」另外填寫或跟上一個主日',
+    '要分兩次提交，第二次加「確認碼=」和用戶提供的 4 個數字=' + [A.ROSTER, A.RESTORE_VERSION, A.RESET, A.SPECIAL_CANCEL, A.SEND, A.PUBLISH].join('、'),
+    A.RESTORE_VERSION + '=「內容=」版本編號；' + A.SEND + '=「收件人=」IT、堂委、執事、幹事、我自己或電郵地址，可以加「附件=Word」；' + A.PUBLISH + '=要先把 PDF 放入交收資料夾，可以加「收件人=」',
+    '要自己一批=' + Object.keys(chatActionSpecs_()).filter(function (name) { return chatActionSpecs_()[name].alone; }).join('、'),
     '',
     '【可以填寫的欄位】',
     '所有主日=' + labels(defs.filter(function (d) { return !d.baptismOnly; })),
     '只限浸禮合堂主日=' + labels(defs.filter(function (d) { return d.baptismOnly; })),
     '誦讀（覆寫）只可以是=' + webAppRecitationOptions_().filter(Boolean).join('、'),
-    '要在內容表填寫，不可以經指令填寫=家事報告、代禱事項、團契聚會、財政報告、崇拜人數、讀經經文、證道講題、回應詩歌',
-    '要在填寫介面做，不可以經指令做=發佈、寄出週報、重設整週、特別崇拜、封存、更改設定或權限'
+    '程序範本只可以是=自動、' + webAppFieldOptions_().programTemplateIds.filter(Boolean).join('、'),
+    '要在內容表填寫，不可以經指令填寫=家事報告、代禱事項、團契聚會、財政報告、崇拜人數、讀經經文、證道講題、回應詩歌（特別崇拜的讀經經文、證道講題、回應詩歌可以經指令填寫）'
   ]);
 }
 

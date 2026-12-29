@@ -19,6 +19,8 @@
 
 /** Script Property：最近一次更新的結果（只供顯示和判斷要不要更新，不是真相來源）。 */
 var CHAT_STATUS_STATE_PROP_ = 'CHAT_STATUS_STATE';
+/** 寫入「週報現況」之後，讀回來的內容和寫入的不同。 */
+var CHAT_READBACK_DIFFERENT_ = '寫入之後讀回來的內容不同';
 /** 只因為試算表有改動而更新：兩次之間最少相隔多久。處理指令之後不受這個限制。 */
 var CHAT_STATUS_GAP_MS_ = 10 * 60 * 1000;
 var CHAT_MIME_ = Object.freeze({
@@ -34,7 +36,7 @@ var CHAT_FOLDER_FIELDS_ = 'id,name,mimeType,trashed,driveId,ownedByMe,webViewLin
  * 用途：讀資料夾、指令檔、現況文件的名稱，並核對不會和職事表系統混淆。
  * Args: （無）
  * Returns:
- *   {{folderName:string, prefix:string, statusDoc:string}}
+ *   {{folderName:string, prefix:string, statusDoc:string, pdfPrefix:string}}
  * Raises:
  *   Error（`code:'CHAT_NAMES_INVALID'`）名稱含「職事表」，或者現況文件的名稱會被當作指令檔。
  */
@@ -43,9 +45,10 @@ function readChatNames_() {
   var out = {
     folderName: text(CONFIG_KEYS.CHAT_INBOX_FOLDER_NAME, '週報交收'),
     prefix: text(CONFIG_KEYS.CHAT_INBOX_FILE_PREFIX, '週報指令'),
-    statusDoc: text(CONFIG_KEYS.CHAT_STATUS_DOC_NAME, '週報現況')
+    statusDoc: text(CONFIG_KEYS.CHAT_STATUS_DOC_NAME, '週報現況'),
+    pdfPrefix: text(CONFIG_KEYS.CHAT_PDF_FILE_PREFIX, '週報PDF')
   };
-  var all = [out.folderName, out.prefix, out.statusDoc];
+  var all = [out.folderName, out.prefix, out.statusDoc, out.pdfPrefix];
   var problem = '';
   if (all.some(function (n) { return n.indexOf('職事表') !== -1; })) problem = 'AI 助手的檔案名稱不可以有「職事表」，否則會和職事表系統混淆';
   else if (out.statusDoc.indexOf(out.prefix) === 0) problem = '現況文件的名稱不可以用指令檔的開頭，否則會被當作指令';
@@ -323,10 +326,33 @@ function refreshChatStatusDoc_(options) {
 function checkChatDocReadable_(docId, text) {
   function key(t) { return String(t).replace(/[\s﻿]+/g, ''); }
   try {
-    return key(driveExportText_(docId)) === key(text) ? '' : '寫入之後讀回來的內容不同';
+    return key(driveExportText_(docId)) === key(text) ? '' : CHAT_READBACK_DIFFERENT_;
   } catch (err) {
-    return (err && err.message) ? err.message : String(err);
+    return chatReadProblemText_(err);
   }
+}
+
+/** 用途：讀不到文件的原因。只用系統自己寫的訊息：Google 的錯誤訊息可能有文件內容。純函式。 */
+function chatReadProblemText_(err) {
+  return err && /^CHAT_DOC_/.test(String(err.code || '')) ? err.message : '讀取時出現未知的問題';
+}
+
+/**
+ * 用途：〔查看狀態〕用：現在讀不讀得到「週報現況」。只讀，不拋錯。
+ * Args:
+ *   state {Object} `readChatStatusState_()`。
+ * Returns:
+ *   {string} 原因；空字串＝讀得到，或者未建立文件。
+ */
+function chatDocReadProblem_(state) {
+  var docId = String(getConfig_(CONFIG_KEYS.CHAT_STATUS_DOC_ID, '') || '').trim();
+  if (!docId) return '';
+  try {
+    driveExportText_(docId);
+  } catch (err) {
+    return chatReadProblemText_(err);
+  }
+  return state.readError === CHAT_READBACK_DIFFERENT_ ? CHAT_READBACK_DIFFERENT_ : '';
 }
 
 /**

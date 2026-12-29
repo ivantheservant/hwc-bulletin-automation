@@ -57,7 +57,7 @@ function makeEnv(options) {
   const env = makeFillEnv(Object.assign({
     withGrid: false, config: config,
     // 階段 3 的授權探測會叫 FormApp.getActiveForm()（綁定在試算表的指令碼會得到 null）。
-    extraStubs: { FormApp: { getActiveForm: function () { return null; } } }
+    extraStubs: { FormApp: { getActiveForm: function () { return null; } }, UrlFetchApp: { getRequest: function () { return {}; } } }
   }, o.fillEnvOptions || {}, {
     driveApp: drive.DriveApp,
     // prompt-pre-usertest：「Drive 進階服務是否可用」那一項要能測到
@@ -607,10 +607,10 @@ test('19j. 燈色判定不受這次改動的行數上限設定影響（同一組
 // checkAuthorizationScopes_()：檢查授權範圍
 // =====================================================================
 
-test('checkAuthorizationScopes_：全部服務都叫得動 → 6 項全部 ok:true（階段 3 加了 FormApp）', function () {
+test('checkAuthorizationScopes_：全部服務都叫得動 → 7 項全部 ok:true（階段 3 加了 FormApp，AI 助手第二階段加了 UrlFetchApp）', function () {
   const env = makeEnv({});
   const results = env.sandbox.checkAuthorizationScopes_();
-  assert.strictEqual(results.length, 6);
+  assert.strictEqual(results.length, 7);
   results.forEach(function (r) {
     assert.strictEqual(r.ok, true, r.item + '：' + r.message);
   });
@@ -938,19 +938,19 @@ test('G1 authorizeAllScopes：公開函式（名稱沒有底線結尾，編輯�
   assert.deepStrictEqual(logs2, [], '授權未完成時不可以記「已核准」');
 });
 
-test('G1 menuCheckAuthorizationScopes_：FormApp 未授權 → 仍是六項探測，對話框的 FormApp 一行指向「重新授權」選單與 authorizeAllScopes', function () {
+test('G1 menuCheckAuthorizationScopes_：FormApp 未授權 → 仍是七項探測，對話框的 FormApp 一行指向「重新授權」選單與 authorizeAllScopes', function () {
   const store = {};
   const formErr = new Error('You do not have permission to call FormApp.getActiveForm. Required permissions: '
     + '(https://www.googleapis.com/auth/forms.currentonly || https://www.googleapis.com/auth/forms)');
   const env = makeEnv({
     fillEnvOptions: {
       ui: recordingUi(store),
-      extraStubs: { FormApp: { getActiveForm: function () { throw formErr; } } }
+      extraStubs: { FormApp: { getActiveForm: function () { throw formErr; } }, UrlFetchApp: { getRequest: function () { return {}; } } }
     }
   });
 
   const results = env.sandbox.checkAuthorizationScopes_();
-  assert.strictEqual(results.length, 6, '授權探測仍是六項');
+  assert.strictEqual(results.length, 7, '授權探測仍是七項');
   const failed = results.filter(function (r) { return !r.ok; });
   // ⚠️ sandbox 的陣列屬另一個 vm realm，先 Array.from 再比較。
   assert.deepStrictEqual(Array.from(failed.map(function (r) { return r.item; })), ['FormApp（講員表格）']);

@@ -97,7 +97,7 @@ function chatResultLines_(plan, options) {
   if (plan.error) lines.push('整批沒有執行：' + plan.error);
   plan.rows.forEach(function (r) {
     lines.push('第 ' + r.no + ' 行｜' + r.status + '｜' + r.action + (r.reply ? '｜' + r.reply : ''));
-    if (r.confirmCode && o.withCode) lines.push('　確認碼 ' + r.confirmCode + '（' + CHAT_CONFIRM_HOURS_ + ' 小時內有效）。確定要做，請用新的批次編號再提交「' + r.action + '」，並寫「內容=確認碼 ' + r.confirmCode + '」');
+    if (r.confirmCode && o.withCode) lines.push('　確認碼 ' + r.confirmCode + '（' + CHAT_CONFIRM_HOURS_ + ' 小時內有效）。確定要做，請用新的批次編號，把同一行再提交一次，並加上「確認碼=' + r.confirmCode + '」');
     (r.lines || []).forEach(function (l) { lines.push('　' + l); });
     var problem = [CHAT_STATUS_.BAD, CHAT_STATUS_.CONFLICT, CHAT_STATUS_.FAILED, CHAT_STATUS_.STOPPED].indexOf(r.status) !== -1;
     if (problem && r.raw) lines.push('　原指令：' + r.raw);

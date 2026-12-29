@@ -4,11 +4,12 @@
  * AI 助手第一階段（B 組）：執行已核對的指令，以及填寫介面〔貼上指令（AI 助手）〕用的 api。
  *
  *   ・拿到指令碼鎖之後**重新讀資料、重新核對**，才執行；和畫面上看到的核對結果不同就不執行。
- *   ・寫入只經現有函式：`saveWeekFromWebApp_()`、`fetchFromRosterForWebApp_()`。不直接寫週報的工作表。
+ *   ・寫入只經填寫介面用的現有函式（見 src/ChatActions.gs 檔頭）。不直接寫週報的工作表。
  *   ・每一批開始之前先寫「執行中」。中途停了（超過時間上限）就不會重做，之後標明「中斷」。
  *   ・寫入之後再讀一次核對，不靠儲存函式回報。
  *
- * 確認碼：`更新事奉名單` 會取消其他人改過的名字，所以分兩步。確認碼只在畫面和寄給提交人的電郵顯示；存放在
+ * 確認碼：寄給其他人、發佈，以及一次過改變整個主日或其他人改動的動作（`chatActionSpecs_()` 的 `confirm`）分兩步。
+ *   確認碼只在畫面和寄給提交人的電郵顯示；存放在
  *   Script Property（遺失了只是要再取一次），不寫入工作表和「週報現況」。
  */
 
@@ -63,7 +64,7 @@ function checkChatConfirm_(isoDate, action, email, code, impact) {
   var key = chatConfirmKey_(isoDate, action, email);
   var saved = readChatConfirm_(isoDate, action, email);
   if (!saved) return { ok: false, reason: '沒有有效的確認碼（可能已經過期或者用過），這是新的確認碼', reissue: true };
-  if (saved.impact !== impact) return { ok: false, reason: '會更改的崗位和之前列出的不同，請重新看清楚；這是新的確認碼', reissue: true };
+  if (saved.impact !== impact) return { ok: false, reason: '影響和之前列出的不同，請重新看清楚；這是新的確認碼', reissue: true };
   if (saved.code !== code) {
     saved.tries = Number(saved.tries || 0) + 1;
     if (saved.tries >= CHAT_CONFIRM_MAX_TRIES_) {
@@ -120,7 +121,7 @@ function openChatBatchLog_(plan, ctx, status) {
     FILE_ID: ctx.fileId || '', FILE_NAME: ctx.fileName || '', CONTENT_HASH: plan.hash, UPDATED_AT: chatTimeText_() };
   var rows = [Object.assign({ LINE_NO: 0, ACTION: '', STATUS: status, REPLY: plan.error }, base)].concat(plan.rows.map(function (r) {
     return Object.assign({ LINE_NO: r.no, ACTION: r.action, FIELD: r.fields[F.TARGET], WAS_VALUE: r.fields[F.WAS],
-      CONTENT: r.code ? '確認碼（已略去）' : r.fields[F.CONTENT], SOURCE_TEXT: hideChatCodes_(r.fields[F.SOURCE_TEXT] || ''),
+      CONTENT: chatLoggedContent_(r), SOURCE_TEXT: hideChatCodes_(r.fields[F.SOURCE_TEXT] || ''),
       STATUS: r.status, REPLY: hideChatCodes_(r.reply) }, base);
   }));
   var nos = appendChatLogRows_(rows);
@@ -130,7 +131,17 @@ function openChatBatchLog_(plan, ctx, status) {
 }
 
 /**
- * 用途：逐步執行狀態是「執行中」的行：填寫或還原（一次儲存）→ 更新事奉名單 → 電郵。
+ * 用途：紀錄「內容」一格：連同位置、立坐、收件人、附件；確認碼一律略去。純函式。
+ */
+function chatLoggedContent_(row) {
+  var F = CHAT_FIELDS_;
+  var parts = [hideChatCodes_(row.fields[F.CONTENT] || '')].concat([F.POSITION, F.POSTURE, F.RECIPIENT, F.ATTACH].filter(function (k) { return row.fields[k]; })
+    .map(function (k) { return k + '=' + row.fields[k]; }));
+  return parts.filter(Boolean).join('｜');
+}
+
+/**
+ * 用途：逐步執行狀態是「執行中」的行。
  * Args:
  *   plan {Object}　ctx {Object}
  * Returns:
@@ -139,18 +150,30 @@ function openChatBatchLog_(plan, ctx, status) {
 function runChatBatchSteps_(plan, ctx) {
   var A = CHAT_ACTIONS_;
   var S = CHAT_STATUS_;
-  [{ actions: [A.FILL], run: runChatFill_ }, { actions: [A.RESTORE], run: runChatRestore_ },
-    { actions: [A.ROSTER], run: runChatRoster_ }, { actions: [A.MAIL], run: runChatMailWord_ }].forEach(function (step, i) {
+  var specs = chatActionSpecs_();
+  var saves = Object.keys(specs).filter(function (name) { return specs[name].save; });
+  // 次序：先寫入（同一批一次儲存），再匯入、版本、特別崇拜，然後才製作檔案；發佈和寄出排最後。
+  [{ actions: saves, run: runChatSave_ }].concat([A.RESTORE, A.ROSTER, A.IMPORT, A.RESTORE_VERSION, A.RESET, A.SPECIAL_ADD, A.SPECIAL_SOURCE, A.SPECIAL_CANCEL,
+    A.FILE, A.MAIL, A.PUBLISH, A.SEND].map(function (name) { return { actions: [name], run: specs[name].run }; })).forEach(function (step) {
     var rows = plan.rows.filter(function (r) { return r.status === S.RUNNING && step.actions.indexOf(r.action) !== -1; });
     if (rows.length === 0) return;
     if (ctx.late()) {
       rows.forEach(function (r) { r.status = S.PARTIAL; r.reply = '這次時間不夠，未開始，下次繼續'; });
     } else {
       try {
-        step.run(plan, rows, ctx);
+        var passed = rows.filter(function (r) { return !specs[r.action].confirm || passChatConfirm_(plan, r, ctx); });
+        if (passed.length) {
+          // 和填寫介面的儲存一樣：工作表結構落後就不寫。
+          if (specs[passed[0].action].edits || specs[passed[0].action].noWeek) assertSheetSchemaUpToDate_('執行指令');
+          step.run(plan, passed, ctx);
+        }
       } catch (err) {
         var message = enrichAuthError_(err);
-        rows.forEach(function (r) { r.status = S.FAILED; r.reply = '執行失敗：' + message.replace(/\s*\n\s*/g, ' '); });
+        rows.forEach(function (r) {
+          if (r.status !== S.RUNNING) return;
+          r.status = S.FAILED;
+          r.reply = '執行失敗：' + message.replace(/\s*\n\s*/g, ' ');
+        });
         appendErrorLog_({ source: ERROR_LOG_SOURCE.SERVER, functionName: 'runChatBatchSteps_', errorCode: (err && err.code) || 'CHAT_STEP_FAILED',
           message: 'AI 助手批次 ' + plan.logId + '（' + plan.isoDate + '）執行失敗：' + message, detail: buildErrorDetail_(err) });
       }
@@ -159,6 +182,22 @@ function runChatBatchSteps_(plan, ctx) {
       updateChatLogRow_(r.rowNo, { STATUS: r.status, REPLY: hideChatCodes_(r.reply), CHANGES_JSON: chatChangesJson_(r.logged) });
     });
   });
+}
+
+/**
+ * 用途：要確認碼的動作：沒有寫確認碼，或者確認碼不正確，就不執行，並回覆影響（`row.lines`）和新的確認碼。
+ * Args:
+ *   plan {Object}　row {Object}　ctx {Object}
+ * Returns:
+ *   {boolean} true＝可以執行。
+ */
+function passChatConfirm_(plan, row, ctx) {
+  var check = row.code ? checkChatConfirm_(plan.isoDate, row.action, ctx.email, row.code, row.impact) : { ok: false, reason: '', reissue: true };
+  if (check.ok) return true;
+  row.status = check.reissue ? CHAT_STATUS_.WAITING : CHAT_STATUS_.BAD;
+  if (check.reissue) row.confirmCode = issueChatConfirm_(plan.isoDate, row.action, ctx.email, row.impact);
+  row.reply = check.reason || '仍未執行。請看清楚以下影響；確認碼見畫面或電郵';
+  return false;
 }
 
 /**
@@ -208,20 +247,26 @@ function countChatStatuses_(rows) {
 }
 
 /**
- * 用途：把幾個欄位經 `saveWeekFromWebApp_()` 一次寫入，然後讀回核對。
+ * 用途：把幾個欄位和事奉格經 `saveWeekFromWebApp_()` 一次寫入，然後讀回核對。
  * Args:
  *   isoDate {string}
  *   fields {{key:string, before:string, after:string}[]}
- *   dutyEdits {Object[]=} 事奉格（還原才有）。
+ *   duties {{isoDate:string, postId:string, slotIndex:number, after:string, edit:Object}[]=} `isoDate` 不是這個主日的，當作「下週事奉」。
  * Returns:
- *   {{snapshotId:string, wrong:Object<string,boolean>}} `snapshotId` 是這次儲存之前的版本；`wrong`＝讀回來和要寫的不同的欄位。
+ *   {{snapshotId:string, wrong:Object<string,boolean>}} `snapshotId` 是這次儲存之前的版本；`wrong`＝讀回來和要寫的不同的項目
+ *     （欄位機器鍵，或者 `chatDutyKey_()`）。
  */
-function saveChatFields_(isoDate, fields, dutyEdits) {
+function saveChatFields_(isoDate, fields, duties) {
   forgetReadSheetMemo_();
   var row = findBulletinWeekRow_(readSheet_(SHEETS.BULLETIN_WEEKS), isoDate);
   var payload = { isoDate: isoDate, week: {}, baseWeek: {}, lastSavedAt: canonicalSaveToken_(row ? row.LAST_SAVED_AT : null) };
   fields.forEach(function (f) { payload.week[f.key] = f.after; payload.baseWeek[f.key] = f.before; });
-  if (dutyEdits && dutyEdits.length) { payload.dutyEdits = dutyEdits; payload.payloadVersion = SAVE_PAYLOAD_VERSION_; }
+  var all = duties || [];
+  var mine = all.filter(function (d) { return d.isoDate === isoDate; });
+  var next = all.filter(function (d) { return d.isoDate !== isoDate; });
+  if (all.length) payload.payloadVersion = SAVE_PAYLOAD_VERSION_;
+  if (mine.length) payload.dutyEdits = mine.map(function (d) { return d.edit; });
+  if (next.length) payload.nextWeekDutyEdits = next.map(function (d) { return d.edit; });
   var known = {};
   groupWeekSnapshots_(readSheet_(SHEETS.WEEK_SNAPSHOTS), isoDate).forEach(function (g) { known[g.snapshotId] = true; });
 
@@ -232,16 +277,36 @@ function saveChatFields_(isoDate, fields, dutyEdits) {
   var now = findBulletinWeekRow_(readSheet_(SHEETS.BULLETIN_WEEKS), isoDate) || {};
   var wrong = {};
   fields.forEach(function (f) { if (chatValueText_(now[f.key]) !== chatValueText_(f.after)) wrong[f.key] = true; });
+  all.forEach(function (d) { if (chatActiveOverride_(d.isoDate, d.postId, d.slotIndex) !== d.after) wrong[chatDutyKey_(d)] = true; });
   return { snapshotId: fresh ? fresh.snapshotId : '', wrong: wrong };
 }
 
-/** 用途：執行「填寫欄位」：同一批全部欄位一次儲存。見 `runChatBatchSteps_()`。 */
-function runChatFill_(plan, rows) {
-  var saved = saveChatFields_(plan.isoDate, rows.map(function (r) { return r.change; }));
+/** 用途：一格事奉的識別（連同主日）。純函式。 */
+function chatDutyKey_(d) {
+  return d.isoDate + '|' + dutyOverrideKey_(d.postId, d.slotIndex);
+}
+
+/** 用途：執行全部經儲存寫入的行（填寫欄位、事奉人員、次序、程序增刪）：同一批一次儲存。見 `runChatBatchSteps_()`。 */
+function runChatSave_(plan, rows) {
+  var fields = [];
+  var duties = [];
   rows.forEach(function (r) {
-    r.logged = [{ type: 'FIELD', key: r.change.key, before: r.change.before, after: r.change.after, snapshotId: saved.snapshotId }];
-    if (saved.wrong[r.change.key]) { r.status = CHAT_STATUS_.FAILED; r.reply = r.change.label + '：儲存之後核對，內容和指令不同，請在填寫介面查看'; return; }
-    r.status = CHAT_STATUS_.DONE;
+    if (r.change.duty) duties.push(r.change);
+    else if (!fields.some(function (f) { return f.key === r.change.key; })) fields.push(r.change);
+  });
+  var saved = saveChatFields_(plan.isoDate, fields, duties);
+  rows.forEach(function (r) {
+    var c = r.change;
+    if (c.duty) {
+      r.logged = [{ type: 'DUTY', isoDate: c.isoDate, postId: c.postId, slotIndex: c.slotIndex, label: c.slotName, before: c.before, after: c.after }];
+    } else if (c.first && c.first !== r.no) {
+      r.logged = [{ type: 'WITH', no: c.first }];             // 幾行合併成一個值：只在第一行記錄。
+    } else {
+      r.logged = [{ type: 'FIELD', key: c.key, before: c.before, after: c.after, snapshotId: saved.snapshotId }];
+    }
+    var failed = saved.wrong[c.duty ? chatDutyKey_(c) : c.key];
+    r.status = failed ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;
+    if (failed) r.reply = (c.slotName || c.label) + '：儲存之後核對，內容和指令不同，請在填寫介面查看';
   });
 }
 
@@ -250,51 +315,26 @@ function runChatRestore_(plan, rows) {
   var row = rows[0];
   var back = row.change;
   var saved = saveChatFields_(plan.isoDate, back.fields, back.dutyBack.map(function (d) {
-    return d.after ? { postId: d.postId, slotIndex: d.slotIndex, name: d.after } : { postId: d.postId, slotIndex: d.slotIndex, name: '', followRoster: true };
+    return Object.assign({ edit: d.after ? { postId: d.postId, slotIndex: d.slotIndex, name: d.after }
+      : { postId: d.postId, slotIndex: d.slotIndex, name: '', followRoster: true } }, d);
   }));
   row.logged = back.fields.map(function (f) { return { type: 'FIELD', key: f.key, before: f.before, after: f.after, snapshotId: saved.snapshotId }; })
-    .concat(back.dutyBack.map(function (d) { return { type: 'DUTY', postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.before, after: d.after }; }));
-  var wrong = back.fields.filter(function (f) { return saved.wrong[f.key]; });
+    .concat(back.dutyBack.map(function (d) { return { type: 'DUTY', isoDate: d.isoDate, postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.before, after: d.after }; }));
+  var wrong = back.fields.filter(function (f) { return saved.wrong[f.key]; }).concat(back.dutyBack.filter(function (d) { return saved.wrong[chatDutyKey_(d)]; }));
   row.status = wrong.length ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;
-  if (wrong.length) row.reply = '還原之後核對，這些欄位和預期不同，請在填寫介面查看：' + wrong.map(function (f) { return f.label; }).join('、');
+  if (wrong.length) row.reply = '還原之後核對，這些項目和預期不同，請在填寫介面查看：' + wrong.map(function (f) { return f.label; }).join('、');
 }
 
-/** 用途：執行「更新事奉名單」：先核對確認碼，才把列出的崗位改回跟隨職事表。見 `runChatBatchSteps_()`。 */
-function runChatRoster_(plan, rows, ctx) {
+/** 用途：執行「更新事奉名單」（確認碼已經核對）：把列出的崗位改回跟隨職事表。見 `runChatBatchSteps_()`。 */
+function runChatRoster_(plan, rows) {
   var row = rows[0];
   var items = row.change.duty;
-  var impact = chatHash_(JSON.stringify(items));
-  if (row.code) {
-    var check = checkChatConfirm_(plan.isoDate, row.action, ctx.email, row.code, impact);
-    if (!check.ok) {
-      row.reply = check.reason;
-      row.status = check.reissue ? CHAT_STATUS_.WAITING : CHAT_STATUS_.BAD;
-      if (check.reissue) row.confirmCode = issueChatConfirm_(plan.isoDate, row.action, ctx.email, impact);
-      return;
-    }
-  } else {
-    row.status = CHAT_STATUS_.WAITING;
-    row.reply = '未更改。以下 ' + items.length + ' 個崗位在介面改過的名字會取消，改回職事表的名字；確認碼見畫面或電郵';
-    row.confirmCode = issueChatConfirm_(plan.isoDate, row.action, ctx.email, impact);
-    return;
-  }
   var result = fetchFromRosterForWebApp_(plan.isoDate, items.map(function (d) { return { postId: d.postId, slotIndex: d.slotIndex }; }));
   row.logged = items.map(function (d) { return { type: 'DUTY', postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.bulletinName, after: '' }; });
   forgetReadSheetMemo_();
   var left = getRosterFetchCandidates_(plan.isoDate).rows.length;
   row.status = left > 0 ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;
   row.reply = left > 0 ? '更新之後仍有 ' + left + ' 個崗位和職事表不同，請在填寫介面查看' : '已把 ' + result.clearedCount + ' 個崗位改回職事表的名字';
-}
-
-/** 用途：執行「電郵給我」：用現有函式產生 Word，寄給提交人；不更新雲端硬碟的最新 Word。見 `runChatBatchSteps_()`。 */
-function runChatMailWord_(plan, rows, ctx) {
-  var row = rows[0];
-  var word = generateBulletinDocx_(plan.isoDate);
-  if (!word.ok) { row.status = CHAT_STATUS_.FAILED; row.reply = '未能產生 Word：' + (word.message || '原因不明'); return; }
-  var mail = sendChatSelfMail_(ctx.email, congregationName_() + '週報 ' + plan.isoDate + '（草稿預覽）',
-    '附件是 ' + plan.isoDate + ' 的週報 Word 預覽，由 AI 助手指令（批次 ' + plan.logId + '）要求。這是草稿，不是正式發佈的版本。', [word.blob]);
-  row.status = mail.sent ? CHAT_STATUS_.DONE : CHAT_STATUS_.STOPPED;
-  row.reply = mail.sent ? '已把 Word 預覽寄給提交人' : mail.message;
 }
 
 // =====================================================================
@@ -442,8 +482,10 @@ function apiListChatBatches() {
     var log = readChatLog_();
     var heads = chatLogHeads_(log).slice(-CHAT_RECENT_LIMIT_).reverse();
     return { batches: heads.map(function (h) {
-      var saved = h.STATUS === CHAT_STATUS_.WAITING && String(h.SUBMITTED_BY).toLowerCase() === String(email).toLowerCase()
-        ? readChatConfirm_(h.SERVICE_DATE, CHAT_ACTIONS_.ROSTER, email) : null;
+      // 等候確認的行：只有取得確認碼的那一位看得到。
+      var waiting = h.STATUS === CHAT_STATUS_.WAITING && String(h.SUBMITTED_BY).toLowerCase() === String(email).toLowerCase()
+        ? log.filter(function (r) { return Number(r.LINE_NO) > 0 && r.SERVICE_DATE === h.SERVICE_DATE && r.BATCH_ID === h.BATCH_ID && r.STATUS === CHAT_STATUS_.WAITING; })[0] : null;
+      var saved = waiting ? readChatConfirm_(h.SERVICE_DATE, waiting.ACTION, email) : null;
       return { at: h.UPDATED_AT, id: h.BATCH_ID, isoDate: h.SERVICE_DATE, status: h.STATUS, reply: h.REPLY, fileName: h.FILE_NAME, operator: h.OPERATOR,
         confirmCode: saved ? saved.code : '',
         rows: h.BATCH_ID ? log.filter(function (r) { return Number(r.LINE_NO) > 0 && r.SERVICE_DATE === h.SERVICE_DATE && r.BATCH_ID === h.BATCH_ID; })
