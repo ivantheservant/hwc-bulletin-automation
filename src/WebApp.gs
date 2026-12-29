@@ -2295,6 +2295,10 @@ function buildContentSheetStatusForWebApp_(quarterId) {
 
   var row;
   try {
+    // 獨立審查 C-04：建立未完成要在狀態列講明。
+    if (isContentSheetCreationIncomplete_(qid)) {
+      return Object.assign({}, empty, { incomplete: true });
+    }
     row = findContentSheetRow_(qid);
   } catch (err) {
     // 這一行只是介面上的提示，讀不到不應該令整個載入失敗。

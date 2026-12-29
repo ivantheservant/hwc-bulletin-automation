@@ -1231,6 +1231,12 @@ function previewContentImport_(quarterId, options) {
 
   var row = findContentSheetRow_(qid);
   if (!row) {
+    if (isContentSheetCreationIncomplete_(qid)) {
+      return {
+        ok: false, quarterId: qid, scope: 'QUARTER', reason: 'CONTENT_SHEET_INCOMPLETE',
+        message: contentSheetIncompleteMessage_(qid)
+      };
+    }
     return {
       ok: false, quarterId: qid, scope: 'QUARTER', reason: 'NO_CONTENT_SHEET',
       message: '季度「' + qid + '」尚未建立內容表。職事表已經有這一季的話，系統會自動建立（每日一次，或者重新開啟填寫介面）；'

@@ -820,6 +820,10 @@ function applySpeakerFormAnswer_(answer, todayIso) {
 
   // 來源：該季已有內容表就以內容表為準，否則是 BulletinWeeks 本身。
   var contentRow = quarterId ? findContentSheetRow_(quarterId) : null;
+  // 獨立審查 C-04：內容表建立未完成時寫進週報，之後會被內容表蓋走。
+  if (!contentRow && quarterId && isContentSheetCreationIncomplete_(quarterId)) {
+    throw new Error(contentSheetIncompleteMessage_(quarterId) + '這份答案沒有寫入。');
+  }
   var tabName = speakerFormContentTabName_();
   var spreadsheet = null;
   var currentValues = {};
