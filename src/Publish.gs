@@ -1526,7 +1526,8 @@ function sendPublishNotice_(isoDate, options) {
   var subject = renderEmailTemplate_(template.subject, vars, []);
   var body = tidyEmailBlankLines_(renderEmailTemplate_(template.body, vars, []));
 
-  var sendLogRows = [];
+  // 獨立審查 A-11：正式寄出時每寄一封就記一行，寄到一半被中斷，已寄出的仍然有紀錄。
+  var sendLog = createSendLogger_(config.dryRun);
   var failed = [];
   // 2026-11-02：不在 Config EMAIL_ALLOWLIST 的收件人（包括「另外寄給」的電郵，src/MailGuard.gs）。
   var blocked = 0;
@@ -1551,7 +1552,7 @@ function sendPublishNotice_(isoDate, options) {
       }
     }
 
-    sendLogRows.push({
+    sendLog.add({
       TIMESTAMP: new Date(),
       SERVICE_DATE: normalizeDate_(noticeIsoDate),
       RECIPIENT_EMAIL: sanitizeCellText_(recipient.email),
@@ -1564,7 +1565,7 @@ function sendPublishNotice_(isoDate, options) {
     });
   });
 
-  writeSendLogRows_(sendLogRows);
+  sendLog.finish();
 
   // v3 重測（獨立審查）：全部寄不出（額度用完、地址錯）就回 ok:false——以前照樣講「已寄出：N 個收件人」。
   if (!config.dryRun && failed.length === resolved.recipients.length) {

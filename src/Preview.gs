@@ -697,7 +697,8 @@ function sendPreviewNotice_(isoDate) {
   var subject = renderEmailTemplate_(String(template.SUBJECT || ''), vars, []);
   var plainBody = tidyEmailBlankLines_(renderEmailTemplate_(bodyTemplate, vars, []));
 
-  var sendLogRows = [];
+  // 獨立審查 A-11：正式寄出時每寄一封就記一行，寄到一半被中斷，已寄出的仍然有紀錄。
+  var sendLog = createSendLogger_(dryRun);
   var failed = [];
   // 2026-11-02：不在 Config EMAIL_ALLOWLIST 的收件人（src/MailGuard.gs）。
   var blocked = 0;
@@ -720,7 +721,7 @@ function sendPreviewNotice_(isoDate) {
       }
     }
 
-    sendLogRows.push({
+    sendLog.add({
       TIMESTAMP: new Date(),
       SERVICE_DATE: normalizeDate_(isoDate),
       RECIPIENT_EMAIL: sanitizeCellText_(recipient.email),
@@ -733,7 +734,7 @@ function sendPreviewNotice_(isoDate) {
     });
   });
 
-  writeSendLogRows_(sendLogRows);
+  sendLog.finish();
 
   // v3 重測（獨立審查）：全部寄不出（額度用完、地址錯）就不可以講成功——觸發器靠 `sent:false` 才會記 ErrorLog。
   var total = recipientsResult.recipients.length;
