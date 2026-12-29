@@ -41,6 +41,7 @@ function makeWordEnv(o) {
     combinedServices: opts.combinedServices,
     noCombinedColumns: opts.noCombinedColumns,
     choirSundays: opts.choirSundays,
+    announcements: opts.announcements,
     rosterPosts: opts.rosterPosts,
     weekRows: opts.weekRows || [
       { SERVICE_DATE: D, QUARTER_ID: QUARTER_ID, WEEK_OF_MONTH: 1, STATUS: 'DRAFT', SERMON_TITLE: '講題一' },

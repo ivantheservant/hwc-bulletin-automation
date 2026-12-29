@@ -200,7 +200,51 @@ function applyRangeEdits_(xml, edits) {
 // =====================================================================
 
 /**
+ * 用途：判斷一個碼位是不是 XML 1.0 准用的字元。純函式。
+ */
+function isXmlCharCode_(code) {
+  return code === 0x9 || code === 0xA || code === 0xD
+    || (code >= 0x20 && code <= 0xD7FF)
+    || (code >= 0xE000 && code <= 0xFFFD)
+    || (code >= 0x10000 && code <= 0x10FFFF);
+}
+
+/**
+ * 用途：清除 XML 1.0 不准用的字元（獨立審查 A-13）。由 Word／PDF 貼進內容表的文字經常帶有
+ *   這些字元，原樣寫進 `document.xml` 的話 Word 會判定檔案損毀。
+ *
+ *   - U+000B 是 Word 的手動換行（Shift+Enter），換成 `\n`，兩行文字才不會黏在一起。
+ *   - U+0000–0008、U+000C、U+000E–001F、U+FFFE、U+FFFF、不成對的 surrogate 刪走；
+ *     成對的 surrogate（例如「𥚃」）保留。
+ *   - 指向不准用字元的數字字元參照（`&#11;`、`&#x0B;`）照同一規則處理，不可以原樣放行。
+ *     准用字元的參照不動。
+ * Args:
+ *   s {*} 任意值；`null`／`undefined` 當空字串。
+ * Returns:
+ *   {string}
+ */
+function stripInvalidXmlChars_(s) {
+  var text = String(s === null || s === undefined ? '' : s)
+    .split('\u000B').join('\n')
+    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF\u0000-\u0008\u000C\u000E-\u001F\uFFFE\uFFFF]/g,
+      function (hit) { return hit.length === 2 ? hit : ''; });
+
+  // 刪走一個參照之後，前後的字有機會拼成另一個參照，所以做到沒有變化為止。
+  var previous;
+  do {
+    previous = text;
+    text = text.replace(/&#(x[0-9a-fA-F]+|[0-9]+);/g, function (whole, ref) {
+      var code = ref.charAt(0) === 'x' ? parseInt(ref.slice(1), 16) : parseInt(ref, 10);
+      if (isXmlCharCode_(code)) return whole;
+      return code === 0x0B ? '\n' : '';
+    });
+  } while (text !== previous);
+  return text;
+}
+
+/**
  * 用途：把文字跳脫成可以安全放進 XML 文字節點的形式（`&`／`<`／`>`）。
+ *   XML 不准用的字元先清除（見 `stripInvalidXmlChars_()`）。
  *
  *   ⚠️ **已經跳脫過的實體不會被重複跳脫**：`&amp;` 保持 `&amp;`，
  *   不會變成 `&amp;amp;`。判斷方式是看 `&` 後面是不是一個合法的實體
@@ -212,7 +256,7 @@ function applyRangeEdits_(xml, edits) {
  *   {string}
  */
 function escapeXmlText_(s) {
-  return String(s === null || s === undefined ? '' : s)
+  return stripInvalidXmlChars_(s)
     .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;')
     .split('<').join('&lt;')
     .split('>').join('&gt;');
@@ -266,7 +310,8 @@ function encodeUtf8Bytes_(s) {
  *
  *   做三件事：
  *
- *   1. XML 跳脫（見 `escapeXmlText_()`）。
+ *   1. 清除 XML 不准用的字元（見 `stripInvalidXmlChars_()`，手動換行在這裏變成 `\n`，
+ *      所以要排在分行之前），再做 XML 跳脫（見 `escapeXmlText_()`）。
  *
  *   2. 把換行 `\n` 轉成 Word 的換行元素
  *      `</w:t><w:br/><w:t xml:space="preserve">`。
@@ -289,7 +334,8 @@ function encodeUtf8Bytes_(s) {
  *   {string} 可以直接放進 `<w:t>...</w:t>` 之間的字串。
  */
 function toWordText_(s) {
-  var normalized = String(s === null || s === undefined ? '' : s).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  var unified = String(s === null || s === undefined ? '' : s).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  var normalized = stripInvalidXmlChars_(unified);
   var parts = normalized.split('\n').map(function (part) {
     return escapeXmlText_(part).split('{').join('&#123;').split('}').join('&#125;');
   });
