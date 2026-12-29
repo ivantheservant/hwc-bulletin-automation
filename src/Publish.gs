@@ -1940,7 +1940,9 @@ function readSendLogRowsForDedup_() {
   keys.forEach(function (key, i) {
     if (String(header[i]).trim() !== key) {
       throw new Error('readSendLogRowsForDedup_：工作表「' + SHEETS.SEND_LOG + '」第 2 行機器鍵與程式定義不符（第 '
-        + (i + 1) + ' 欄，預期「' + key + '」），請先執行「初始化工作表」。為免重複寄信，這次沒有寄出。');
+        + (i + 1) + ' 欄，預期「' + key + '」），'
+        + (compareSheetKeys_(sheet, COLUMNS.SEND_LOG).status === 'TAIL_MISSING' ? '只欠尾部的新欄位，請執行「初始化工作表」補上。' : changedColumnsAdvice_())
+        + '為免重複寄信，這次沒有寄出。');
     }
   });
   return sheet.getRange(3, 1, lastRow - 2, keys.length).getValues().map(function (row) {

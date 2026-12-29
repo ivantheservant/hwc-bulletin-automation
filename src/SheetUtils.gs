@@ -264,18 +264,69 @@ function buildSendLogBodyPreview_(body, maxChars) {
 // =====================================================================
 
 /**
+ * 用途：讀現有的第 2 行機器鍵，和程式定義比較（獨立審查 A-10）。唯讀。
+ *
+ *   `BLANK`：新工作表（第 2 行全空白、沒有資料行）。
+ *   `SAME`：完全相同。
+ *   `TAIL_MISSING`：現有的鍵是定義的開頭一段，之後全空白（尾部加欄）。
+ *   `CHANGED`：其他情況（次序不同、中間空白、多了或少了欄、第 2 行清空了但仍有資料）。
+ * Args:
+ *   sheet {Sheet}　def {{keys:string[]}} `COLUMNS` 的一項。
+ * Returns:
+ *   {{status:string, column:number, expected:string, actual:string}} 後三項只在不是 `SAME`／`BLANK` 時有意思：
+ *     第一個不同的欄（1 起算）、那一欄應有的鍵（沒有就是空字串）、實際讀到的字。
+ */
+function compareSheetKeys_(sheet, def) {
+  var keys = def.keys;
+  var none = { status: 'BLANK', column: 0, expected: '', actual: '' };
+  var maxRows = typeof sheet.getMaxRows === 'function' ? Number(sheet.getMaxRows()) : 2;
+  if (maxRows < 2) return none;
+
+  var width = Math.max(Number(sheet.getLastColumn()) || 0, keys.length);
+  if (typeof sheet.getMaxColumns === 'function') width = Math.min(width, Number(sheet.getMaxColumns()) || width);
+  var actual = sheet.getRange(2, 1, 1, width).getValues()[0].map(function (v) {
+    return String(v === null || v === undefined ? '' : v).trim();
+  });
+  while (actual.length > 0 && !actual[actual.length - 1]) actual.pop();
+
+  var at = function (status, i) {
+    return { status: status, column: i + 1, expected: keys[i] || '', actual: actual[i] || '' };
+  };
+  if (actual.length === 0) return sheet.getLastRow() > 2 ? at('CHANGED', 0) : none;
+
+  for (var i = 0; i < keys.length; i++) {
+    if (actual[i] !== keys[i]) return at(i >= actual.length ? 'TAIL_MISSING' : 'CHANGED', i);
+  }
+  return actual.length > keys.length ? at('CHANGED', keys.length) : { status: 'SAME', column: 0, expected: '', actual: '' };
+}
+
+/**
+ * 用途：欄位被改動過時要做甚麼（讀取、初始化、結構檢查共用同一句）。寫成函式延遲求值（載入次序）。
+ * Args: （無）
+ * Returns:
+ *   {string}
+ */
+function changedColumnsAdvice_() {
+  return '有人改動過這張工作表的欄位，請用版本記錄還原，不要按「初始化工作表」。';
+}
+
+/**
  * 用途：確保指定工作表存在，並且第 1／2 行標題正確、凍結前兩行、套用
  *   textFormatColumns 指定的純文字格式。冪等：已存在的工作表只會補回
  *   標題，不會清空第 3 行以後的資料。
+ *
+ *   ⚠️ 獨立審查 A-10：第 2 行機器鍵和程式定義對不上（不只是尾部欠欄）時，**第 1、2 行一格都不寫**，
+ *   亦不套用欄位格式——無條件改寫會把移位的欄「蓋成正確」，之後讀寫全部錯欄而沒有人發現。
  * Args:
  *   ss {Spreadsheet} 目標試算表。
  *   sheetId {string} SHEETS／COLUMNS 共用的 key（例如 'BULLETIN_WEEKS'）。
+ *   refused {Object[]=} 選填；被拒絕改寫時加一項 `{sheetId, sheetName, column, expected, actual}`。
  * Returns:
  *   {Sheet} 對應的工作表物件。
  * Raises:
  *   Error 如果 sheetId 不在 SHEETS／COLUMNS 定義內。
  */
-function ensureSheet_(ss, sheetId) {
+function ensureSheet_(ss, sheetId, refused) {
   var name = SHEETS[sheetId];
   var def = COLUMNS[sheetId];
   if (!name || !def) {
@@ -285,6 +336,14 @@ function ensureSheet_(ss, sheetId) {
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
+  }
+
+  var check = compareSheetKeys_(sheet, def);
+  if (check.status === 'CHANGED') {
+    if (refused) {
+      refused.push({ sheetId: sheetId, sheetName: name, column: check.column, expected: check.expected, actual: check.actual });
+    }
+    return sheet;
   }
 
   sheet.getRange(1, 1, 1, def.headers.length).setValues([def.headers]);
@@ -461,7 +520,9 @@ function readSheetUncached_(sheetName, sheetId) {
       throw new Error(
         'readSheet_：工作表「' + sheetName + '」第 2 行機器鍵與程式定義不符（第 ' + (i + 1)
         + ' 欄，預期「' + def.keys[i] + '」，實際讀到「' + actualKeys[i] + '」）。'
-        + '請先執行「初始化工作表」，如果仍然不符，代表工作表結構被人手改動過。'
+        + (compareSheetKeys_(sheet, def).status === 'TAIL_MISSING'
+          ? '只欠尾部的新欄位，請執行「初始化工作表」補上。'
+          : changedColumnsAdvice_())
       );
     }
   }

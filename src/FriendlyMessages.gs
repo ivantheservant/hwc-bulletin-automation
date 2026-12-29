@@ -215,6 +215,10 @@ function toFriendlyWarnings_(warnings) {
  */
 function friendlyApiError_(code, message) {
   var original = String(message || '');
+  // 獨立審查 A-10：欄位被改動過不是「做一次初始化」可以解決。
+  if (code === 'SCHEMA_OUTDATED' && original.indexOf('不要按「初始化工作表」') !== -1) {
+    return { message: '週報系統的工作表欄位有改動，要先由管理員處理才可以繼續，這一次沒有寫入任何東西。請通知管理員；處理好之後再做一次。', adminDetail: original };
+  }
   var known = FRIENDLY_ERROR_TEXT_[String(code || '')];
   if (known) return { message: known, adminDetail: original };
   // 2026-11-04（獨立審查）：預期中的擋駕（樂觀鎖、欄位衝突、介面版本舊）本身已經講明要怎樣做，不可以換成「請稍後再試」。

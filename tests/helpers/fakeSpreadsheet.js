@@ -191,7 +191,15 @@ function makeFakeSheet(headers, keys, rowObjects, options) {
       };
     },
     getLastRow: function () { return data.length; },
-    getLastColumn: function () { return keys.length; },
+    // 真實服務回**有內容**的最後一欄（人手加了欄就變大）。
+    getLastColumn: function () {
+      return data.reduce(function (max, row) {
+        for (var j = row.length - 1; j >= max; j--) {
+          if (row[j] !== '' && row[j] !== undefined && row[j] !== null) return j + 1;
+        }
+        return max;
+      }, 0);
+    },
     getMaxRows: function () { return Math.max(data.length, 1000); },
     getFrozenRows: function () { return frozenRows; },
     setFrozenRows: function (n) { frozenRows = n; },
