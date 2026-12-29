@@ -217,7 +217,5 @@ function buildTriggerStatusLines_(report) {
   // 審查 F10：Apps Script 只列得出目前帳戶自己安裝的觸發器。
   lines.push('');
   lines.push(TRIGGER_OWNER_SCOPE_NOTE_);
-  // 獨立審查 A-06：移交後舊帳戶的觸發器仍然會執行。
-  lines.push('移交後要用舊帳戶登入，移除它自己安裝的觸發器。');
   return { title: '查看觸發器狀態（共 ' + report.total + ' 個）', lines: lines };
 }

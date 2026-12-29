@@ -875,53 +875,6 @@ test('19. 只寄不發佈 → PublishLog 沒有新增', function () {
   assert.strictEqual(readSendLog(env).length, 2);
 });
 
-const FIVE_EMAILS = ['r1@x.com', 'r2@x.com', 'r3@x.com', 'r4@x.com', 'r5@x.com'];
-const FIVE_RECIPIENTS = FIVE_EMAILS.map(function (email, i) {
-  return { RECIPIENT_ID: 'R' + (i + 1), NAME: '假' + (i + 1), EMAIL: email, GROUP_NAME: 'CC', ACTIVE: true,
-    EFFECTIVE_FROM: '', EFFECTIVE_TO: '', NOTES: '' };
-});
-
-/**
- * 獨立審查 A-11：在第 k 封寄出的一刻，記下 SendLog 已經寫實（flush 過）的行——指令碼在這一刻被硬中斷的話，
- * 留下來的就是這些。
- */
-function watchSendLogAtSend(env, k) {
-  let calls = 0;
-  let flushed = [];
-  const seen = { rows: null };
-  env.sandbox.SpreadsheetApp.flush = function () { flushed = env.sandbox.readSheet_('SendLog'); };
-  const original = env.sandbox.MailApp.sendEmail;
-  env.sandbox.MailApp.sendEmail = function () {
-    calls++;
-    if (calls === k) seen.rows = flushed.slice();
-    return original.apply(this, arguments);
-  };
-  return seen;
-}
-
-/** 前三封已經記下、同一個批次編號。 */
-function assertFirstThreeLogged(seen, emails, status) {
-  assert.ok(seen.rows, '沒有寄到第 4 封');
-  assert.strictEqual(seen.rows.length, 3, '中斷一刻 SendLog 應該已有 3 行，實際 ' + seen.rows.length);
-  assert.strictEqual(seen.rows.map(function (r) { return r.RECIPIENT_EMAIL; }).join(','), emails.slice(0, 3).join(','));
-  seen.rows.forEach(function (r) { assert.strictEqual(r.STATUS, status); });
-  assert.ok(seen.rows[0].BATCH_ID, '要有批次編號');
-  assert.strictEqual(new Set(seen.rows.map(function (r) { return r.BATCH_ID; })).size, 1);
-}
-
-test('A-11 寄出通知（runPublishFlow_）：第 3 封之後硬中斷 → SendLog 已有前 3 行，BATCH_ID 相同；寄完共 5 行', function () {
-  const env = makeCleanEnv({ config: { DRY_RUN: 'FALSE', PUBLISH_DEDUP_SEC: '0' }, recipients: FIVE_RECIPIENTS });
-  const seen = watchSendLogAtSend(env, 4);
-  const result = env.sandbox.runPublishFlow_({
-    isoDate: TARGET_DATE, doPublish: false, doSend: true, groups: ['CC'], customEmails: '', confirmed: true
-  });
-  assert.strictEqual(result.ok, true, result.message);
-  assertFirstThreeLogged(seen, FIVE_EMAILS, 'SEND_ONLY');
-  const rows = env.sandbox.readSheet_('SendLog');
-  assert.strictEqual(rows.map(function (r) { return r.RECIPIENT_EMAIL; }).join(','), FIVE_EMAILS.join(','));
-  assert.strictEqual(new Set(rows.map(function (r) { return r.BATCH_ID; })).size, 1);
-});
-
 test('19b. 只寄出 → AuditLog 寫一行 WEBAPP_SEND_NOTICE（主日、組別、人數、DRY_RUN）；同時發佈則不重複寫', function () {
   const env = makeCleanEnv({ config: { DRY_RUN: 'TRUE', PUBLISH_DEDUP_SEC: '0' } });
   const audit = function () {

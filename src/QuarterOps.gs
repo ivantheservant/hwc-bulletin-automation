@@ -258,27 +258,7 @@ function previewContentSheetBuild_(quarterId) {
     };
   }
 
-  var existing = findRegisteredContentSheetRow_(qid);
-  // 獨立審查 C-04：上一次建立中途停了的，確定之後是用同一個檔案補做，不作版面移轉。
-  var resuming = Boolean(existing) && isContentSheetRowIncomplete_(existing);
-  if (resuming) {
-    if (!openContentSpreadsheet_(existing.FILE_ID) || isContentFileTrashed_(existing.FILE_ID)) {
-      return {
-        ok: false, quarterId: qid, title: title, reason: 'FILE_MISSING', lines: [],
-        message: contentSheetFileMissingMessage_(qid, existing.FILE_ID)
-      };
-    }
-    return {
-      ok: true, quarterId: qid, title: title,
-      lines: ['季度：' + qid, '本季主日：' + serviceDates.length + ' 個', '',
-        '這一季的內容表上一次未建立完成。確定之後會用同一個檔案補做，不會另建新檔；已經填寫的內容不會清除。',
-        '現有連結：' + String(existing.FILE_URL || '（沒有記錄）')],
-      summary: {
-        exists: true, willCreate: false, serviceDateCount: serviceDates.length,
-        fileUrl: String(existing.FILE_URL || ''), needsMigration: false, migration: null, v4: null
-      }
-    };
-  }
+  var existing = findContentSheetRow_(qid);
   var lines = ['季度：' + qid, '本季主日：' + serviceDates.length + ' 個'];
   // 2026-10-30：權限會怎樣設（src/ContentSheetSharing.gs；與建立／刷新同一個計畫）。
   var sharingPlan = previewContentSheetSharing_();
@@ -461,12 +441,6 @@ function previewContentSheetInvite_(quarterId) {
 
   var row = findContentSheetRow_(qid);
   if (!row) {
-    if (isContentSheetCreationIncomplete_(qid)) {
-      return {
-        ok: false, quarterId: qid, title: title, reason: 'CONTENT_SHEET_INCOMPLETE', lines: [],
-        message: contentSheetIncompleteMessage_(qid)
-      };
-    }
     return {
       ok: false, quarterId: qid, title: title, reason: 'NO_CONTENT_SHEET', lines: [],
       message: '季度「' + qid + '」尚未建立內容表，沒有連結可以寄。'

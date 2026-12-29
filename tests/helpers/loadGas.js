@@ -54,21 +54,6 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 const SRC_DIR = path.join(REPO_ROOT, 'src');
 
 /**
- * 用途：獨立審查 C-04：測試替身沒有提供 PropertiesService 時用的指令碼屬性（每個 context 一份，只存字串，
- *   沒有的鍵回 `null`，與真的一樣）。要模擬兩個帳戶／兩次執行的測試沿用同一個物件。
- */
-function defaultFakePropertiesService() {
-  const data = {};
-  const props = {
-    getProperty: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
-    setProperty: function (k, v) { data[k] = String(v); return props; },
-    deleteProperty: function (k) { delete data[k]; return props; },
-    getProperties: function () { return Object.assign({}, data); }
-  };
-  return { getScriptProperties: function () { return props; } };
-}
-
-/**
  * 用途：依呼叫方指定的次序，把多個 .gs 檔案的原始碼載入同一個 vm context。
  *   低階函式——一般測試請改用 loadAllSrcFilesInOrder()，只有在刻意要
  *   測試「次序錯誤會怎樣」這種情境（例如驗證 lint 工具本身）才需要直接
@@ -91,9 +76,7 @@ function defaultFakePropertiesService() {
  *   Error 如果任何一個檔案不存在，或內容有語法錯誤（vm 會原樣拋出）。
  */
 function loadGasFiles(relPaths, extraGlobals) {
-  const sandbox = Object.assign({
-    console: console, LockService: defaultFakeLockService(), PropertiesService: defaultFakePropertiesService()
-  }, extraGlobals || {});
+  const sandbox = Object.assign({ console: console, LockService: defaultFakeLockService() }, extraGlobals || {});
   if (sandbox.SpreadsheetApp && typeof sandbox.SpreadsheetApp.flush !== 'function') {
     sandbox.SpreadsheetApp.flush = function () {};
   }
@@ -166,7 +149,6 @@ function defaultFakeLockService() {
 
 module.exports = {
   defaultFakeLockService: defaultFakeLockService,
-  defaultFakePropertiesService: defaultFakePropertiesService,
   loadGasFiles: loadGasFiles,
   loadAllSrcFilesInOrder: loadAllSrcFilesInOrder
 };

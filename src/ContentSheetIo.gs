@@ -61,40 +61,16 @@ function checkContentSheetFolderConfigured_(folderId) {
  *   fileName {string} 檔名。
  *   folderId {string} 目標資料夾 ID（Shared Drive）。
  *   domain {string} 要分享畀邊個網域；空白就唔設分享（留返畀人手處理）。
- *   onCreated {function(string,string)} 獨立審查 C-04：檔案一建立就呼叫（檔案 ID、連結），之後才搬資料夾——
- *     任何一步中途失敗都已經有登記，下一次用同一個檔案補做。
  * Returns:
  *   {{spreadsheet:Spreadsheet, fileId:string, fileUrl:string,
  *     sharingApplied:boolean, sharingError:string}}
  * Raises:
  *   Error 如果建立或者搬檔案失敗（資料夾 ID 唔啱、冇權限……）。
  */
-function createContentSpreadsheet_(fileName, folderId, domain, onCreated) {
+function createContentSpreadsheet_(fileName, folderId, domain) {
   var spreadsheet = SpreadsheetApp.create(fileName);
   var fileId = spreadsheet.getId();
-  var fileUrl = spreadsheet.getUrl();
-  if (onCreated) onCreated(fileId, fileUrl);
 
-  var placed = placeContentSpreadsheet_(fileId, folderId, domain);
-  return {
-    spreadsheet: spreadsheet,
-    fileId: fileId,
-    fileUrl: fileUrl,
-    sharingApplied: placed.sharingApplied,
-    sharingError: placed.sharingError
-  };
-}
-
-/**
- * 用途：把內容表搬入指定資料夾並設定網域分享權限。重複執行結果相同（建立中途失敗後的補做亦用它）。
- * Args:
- *   fileId {string}　folderId {string}　domain {string} 空白就不設分享。
- * Returns:
- *   {{sharingApplied:boolean, sharingError:string}}
- * Raises:
- *   Error 搬檔案失敗時原樣拋出。
- */
-function placeContentSpreadsheet_(fileId, folderId, domain) {
   var file = DriveApp.getFileById(fileId);
   file.moveTo(DriveApp.getFolderById(folderId));
 
@@ -112,22 +88,13 @@ function placeContentSpreadsheet_(fileId, folderId, domain) {
     }
   }
 
-  return { sharingApplied: sharingApplied, sharingError: sharingError };
-}
-
-/**
- * 用途：內容表檔案是不是在垃圾桶（`openById()` 仍然開得到垃圾桶內的檔案）。
- * Args:
- *   fileId {string}
- * Returns:
- *   {boolean} 讀不到回 `false`（檔案開不開得到由呼叫方另外判斷）。
- */
-function isContentFileTrashed_(fileId) {
-  try {
-    return DriveApp.getFileById(String(fileId)).isTrashed() === true;
-  } catch (err) {
-    return false;
-  }
+  return {
+    spreadsheet: spreadsheet,
+    fileId: fileId,
+    fileUrl: spreadsheet.getUrl(),
+    sharingApplied: sharingApplied,
+    sharingError: sharingError
+  };
 }
 
 /**

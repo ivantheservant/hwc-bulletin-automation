@@ -717,76 +717,12 @@ function buildContentSheetFileName_(pattern, quarterId) {
  *   {?Object} 找到嘅資料列（`ACTIVE` 唔係 true 嗰啲一律當冇）；冇就回 `null`。
  */
 function findContentSheetRow_(quarterId) {
-  var row = findRegisteredContentSheetRow_(quarterId);
-  // 獨立審查 C-04：建立未完成的內容表一律當作未有（匯入、同步、邀請信等都不理它）。
-  return row && !isContentSheetRowIncomplete_(row) ? row : null;
-}
-
-/**
- * 用途：`ContentSheets` 指定季度有效的一行，**包括建立未完成的**。只有建立內容表與講明狀態的地方要用；
- *   其他地方一律用 `findContentSheetRow_()`。
- * Args:
- *   quarterId {string} 季度 ID。
- * Returns:
- *   {?Object} 沒有就回 `null`。
- */
-function findRegisteredContentSheetRow_(quarterId) {
   var target = String(quarterId || '').trim();
   if (!target) return null;
   var matches = readSheet_(SHEETS.CONTENT_SHEETS).filter(function (r) {
     return String(r.QUARTER_ID || '').trim() === target && r.ACTIVE === true;
   });
   return matches.length > 0 ? matches[matches.length - 1] : null;
-}
-
-/** 獨立審查 C-04：「內容表建立未完成」的指令碼屬性鍵前綴（後接季度 ID，值是內容表檔案 ID，沒有時限）。 */
-var CONTENT_SHEET_INCOMPLETE_PREFIX_ = 'CONTENT_SHEET_INCOMPLETE_';
-
-/**
- * 用途：讀「建立未完成」的記號。讀不到時原樣拋出——當作「已完成」的話，空白的內容表會匯入週報。
- * Args:
- *   quarterId {string} 季度 ID。
- * Returns:
- *   {string} 未完成的內容表檔案 ID；沒有就空字串。
- */
-function readContentSheetIncompleteFileId_(quarterId) {
-  var key = CONTENT_SHEET_INCOMPLETE_PREFIX_ + String(quarterId || '').trim();
-  return String(PropertiesService.getScriptProperties().getProperty(key) || '').trim();
-}
-
-/** 用途：記下「這一季的內容表建立未完成」。 */
-function markContentSheetIncomplete_(quarterId, fileId) {
-  PropertiesService.getScriptProperties()
-    .setProperty(CONTENT_SHEET_INCOMPLETE_PREFIX_ + String(quarterId || '').trim(), String(fileId || '').trim());
-}
-
-/** 用途：建立的全部步驟完成（或者記號已經作廢），清除「建立未完成」。 */
-function clearContentSheetIncomplete_(quarterId) {
-  PropertiesService.getScriptProperties()
-    .deleteProperty(CONTENT_SHEET_INCOMPLETE_PREFIX_ + String(quarterId || '').trim());
-}
-
-/**
- * 用途：`ContentSheets` 這一行的檔案是不是仍然建立未完成。
- * Args:
- *   row {Object} `ContentSheets` 一行。
- * Returns:
- *   {boolean}
- */
-function isContentSheetRowIncomplete_(row) {
-  var pending = readContentSheetIncompleteFileId_(row && row.QUARTER_ID);
-  return pending !== '' && pending === String((row && row.FILE_ID) || '').trim();
-}
-
-/** 用途：這一季是不是有一份登記了、但建立未完成的內容表。 */
-function isContentSheetCreationIncomplete_(quarterId) {
-  var row = findRegisteredContentSheetRow_(quarterId);
-  return Boolean(row) && isContentSheetRowIncomplete_(row);
-}
-
-/** 用途：「內容表未建立完成」的說明（各個入口共用一句）。純函式。 */
-function contentSheetIncompleteMessage_(quarterId) {
-  return '季度「' + quarterId + '」的內容表未建立完成，請再按一次建立（會用同一個檔案補做，不會另建新檔）。';
 }
 
 /**

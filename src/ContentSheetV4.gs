@@ -1076,7 +1076,7 @@ function runNightlyContentSort_(options) {
   var out = [];
   var sandbox = String(getConfig_(CONFIG_KEYS.SELFTEST_QUARTER_ID, '') || '').trim();
   readSheet_(SHEETS.CONTENT_SHEETS).forEach(function (row) {
-    if (row.ACTIVE !== true || isContentSheetRowIncomplete_(row)) return;
+    if (row.ACTIVE !== true) return;
     var qid = String(row.QUARTER_ID || '').trim();
     if (!qid || qid === sandbox) return;
     var entry = { quarterId: qid, sorted: [], error: '' };

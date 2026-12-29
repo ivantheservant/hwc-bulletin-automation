@@ -185,8 +185,7 @@ function buildAutoCreateQuartersPlanNow_() {
   var contentSheetQuarterIds = {};
   readSheet_(SHEETS.CONTENT_SHEETS).forEach(function (r) {
     var qid = String(r.QUARTER_ID || '').trim();
-    // 獨立審查 C-04：建立未完成的不算「已經有內容表」，每日觸發器用同一個檔案補做。
-    if (qid && r.ACTIVE === true && !isContentSheetRowIncomplete_(r)) contentSheetQuarterIds[qid] = true;
+    if (qid && r.ACTIVE === true) contentSheetQuarterIds[qid] = true;
   });
   return {
     enabled: true, disabledReason: '',

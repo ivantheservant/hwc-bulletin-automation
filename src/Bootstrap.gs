@@ -35,44 +35,35 @@ function initializeAllSheets_() {
   // 第二批測試修正 G8：記下這一次才新建的工作表，之後只對它們即時設定保護。
   var createdSheetNames = [];
 
-  // 獨立審查 A-10：欄位被改動過的工作表，ensureSheet_() 不改寫；之後的步驟亦不可以向它寫入。
-  var refused = [];
   sheetIds.forEach(function (id) {
     var existed = Boolean(ss.getSheetByName(SHEETS[id]));
-    ensureSheet_(ss, id, refused);
+    ensureSheet_(ss, id);
     if (!existed) createdSheetNames.push(SHEETS[id]);
   });
-  var blocked = {};
-  refused.forEach(function (r) { blocked[r.sheetId] = true; });
-  // 一步要用到的工作表全部沒有問題才做；否則回 `skippedValue`。
-  var runIfSafe = function (sheetsUsed, skippedValue, step) {
-    return sheetsUsed.some(function (id) { return blocked[id]; }) ? skippedValue : step();
-  };
 
-  runIfSafe(['README'], null, function () { writeReadmeContent_(ss); });
+  writeReadmeContent_(ss);
 
-  var deprecatedCleanup = runIfSafe(['CONFIG', 'AUDIT_LOG'], { removed: [], warnings: [] }, cleanupDeprecatedConfigKeys_);
-  var publishLogBackfill = runIfSafe(['PUBLISH_LOG', 'CONFIG', 'AUDIT_LOG'], null, backfillPublishLogMasterFileId_);
-  var publishLogMd5Backfill = runIfSafe(['PUBLISH_LOG', 'CONFIG', 'AUDIT_LOG'], null, backfillPublishLogContentFingerprint_);
-  var configKeysAdded = runIfSafe(['CONFIG'], 0, seedConfigDefaults_);
+  var deprecatedCleanup = cleanupDeprecatedConfigKeys_();
+  var publishLogBackfill = backfillPublishLogMasterFileId_();
+  var publishLogMd5Backfill = backfillPublishLogContentFingerprint_();
+  var configKeysAdded = seedConfigDefaults_();
   // ⚠️ 一定要排在 seedConfigDefaults_() 之後：那一支只會補**沒有的**鍵，
   //    已經存在的一律不動，所以舊值要在這裏另外處理。
-  var configUpgrades = runIfSafe(['CONFIG', 'AUDIT_LOG'], { upgrades: [], skipped: [], lines: [] }, upgradeSystemSeededDefaults_);
+  var configUpgrades = upgradeSystemSeededDefaults_();
   // 2026-10-27：程序範本改為「留空＝自動跟每週標題」，舊資料裏系統寫入的推斷結果清空一次
   //    （只做一次，見 src/ProgramTemplateAuto.gs）。排在 ensureSheet_() 之後（要有 BulletinWeeks 與 AuditLog）。
-  var programTemplateAuto = runIfSafe(['BULLETIN_WEEKS', 'CONFIG', 'AUDIT_LOG'], null, migrateProgramTemplateToAuto_);
-  var seed = function (id, step) { return runIfSafe([id], 0, step); };
+  var programTemplateAuto = migrateProgramTemplateToAuto_();
   var seedRowsAdded = {
-    POST_DISPLAY: seed('POST_DISPLAY', seedPostDisplay_),
-    MERGE_GROUPS: seed('MERGE_GROUPS', seedMergeGroups_),
-    PROGRAM_TEMPLATES: seed('PROGRAM_TEMPLATES', seedProgramTemplates_),
-    EMAIL_TEMPLATES: seed('EMAIL_TEMPLATES', seedEmailTemplates_),
-    FELLOWSHIP_DEFAULTS: seed('FELLOWSHIP_DEFAULTS', seedFellowshipDefaults_),
-    NUMBER_REGISTRY: seed('NUMBER_REGISTRY', seedNumberRegistry_)
+    POST_DISPLAY: seedPostDisplay_(),
+    MERGE_GROUPS: seedMergeGroups_(),
+    PROGRAM_TEMPLATES: seedProgramTemplates_(),
+    EMAIL_TEMPLATES: seedEmailTemplates_(),
+    FELLOWSHIP_DEFAULTS: seedFellowshipDefaults_(),
+    NUMBER_REGISTRY: seedNumberRegistry_()
   };
 
   // 2026-11-04：已有的系統電郵範本，仍然是舊預設值的更新為新預設值（src/EmailTemplateUpgrade.gs）。
-  var emailTemplateUpgrades = runIfSafe(['EMAIL_TEMPLATES', 'AUDIT_LOG'], null, upgradeSystemSeededEmailTemplates_);
+  var emailTemplateUpgrades = upgradeSystemSeededEmailTemplates_();
 
   // ⚠️ 排在種 Config 預設值之後：例外編輯者讀 Config 的 PROTECTION_EDITOR_EMAILS，
   //    全新試算表要先有 Config 才讀得到。只動新建的表，既有的一張都不碰。
@@ -81,7 +72,6 @@ function initializeAllSheets_() {
   var summary = {
     sheetsEnsured: sheetIds.length,
     sheetsCreated: createdSheetNames,
-    refusedSheets: refused,
     newSheetProtection: newSheetProtection,
     configKeysAdded: configKeysAdded,
     configKeysRemoved: deprecatedCleanup.removed,
@@ -94,42 +84,13 @@ function initializeAllSheets_() {
     seedRowsAdded: seedRowsAdded
   };
 
-  runIfSafe(['DIAGNOSTICS'], null, function () { writeInitializeDiagnosticsReport_(summary); });
-  runIfSafe(['AUDIT_LOG'], null, function () {
-    refused.forEach(function (r) {
-      appendAuditLog_({
-        action: 'INITIALIZE_SHEET_REFUSED', sheetName: r.sheetName, field: '第 ' + r.column + ' 欄',
-        oldValue: r.actual, newValue: r.expected, notes: refusedSheetLine_(r)
-      });
-    });
-    appendAuditLog_({
-      action: 'INITIALIZE_ALL_SHEETS',
-      notes: JSON.stringify(summary)
-    });
+  writeInitializeDiagnosticsReport_(summary);
+  appendAuditLog_({
+    action: 'INITIALIZE_ALL_SHEETS',
+    notes: JSON.stringify(summary)
   });
-  // AuditLog 本身被改動過就沒有地方寫稽核，改寫 ErrorLog。
-  if (blocked.AUDIT_LOG) {
-    runIfSafe(['ERROR_LOG'], null, function () {
-      appendErrorLog_({
-        source: ERROR_LOG_SOURCE.MENU, functionName: 'initializeAllSheets_', errorCode: 'SHEET_COLUMNS_CHANGED',
-        message: refused.map(refusedSheetLine_).join('\n')
-      });
-    });
-  }
 
   return summary;
-}
-
-/**
- * 用途：一張被拒絕改寫的工作表 → 一行說明（對話框、Diagnostics、AuditLog 共用）。純函式。
- * Args:
- *   r {{sheetName:string, column:number, expected:string, actual:string}}
- * Returns:
- *   {string}
- */
-function refusedSheetLine_(r) {
-  return '工作表「' + r.sheetName + '」第 ' + r.column + ' 欄：預期「' + (r.expected || '（沒有這一欄）')
-    + '」，實際是「' + (r.actual || '（空白）') + '」。' + changedColumnsAdvice_();
 }
 
 /**
@@ -373,12 +334,7 @@ function readmeContentLines_() {
 function writeInitializeDiagnosticsReport_(summary) {
   var lines = [];
   lines.push('執行時間：' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'));
-  var refused = summary.refusedSheets || [];
-  lines.push('已建立／確認工作表數：' + (summary.sheetsEnsured - refused.length));
-  if (refused.length > 0) {
-    lines.push('⚠️ 以下 ' + refused.length + ' 張工作表沒有改寫（欄位被改動過）：');
-    refused.forEach(function (r) { lines.push('－' + refusedSheetLine_(r)); });
-  }
+  lines.push('已建立／確認工作表數：' + summary.sheetsEnsured);
   lines.push('Config 新增設定鍵：' + summary.configKeysAdded);
   if (summary.configKeysRemoved && summary.configKeysRemoved.length > 0) {
     lines.push('Config 一次性清理刪除的廢棄設定鍵：' + summary.configKeysRemoved.join('、'));

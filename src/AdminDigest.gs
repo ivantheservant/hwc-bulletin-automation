@@ -279,7 +279,7 @@ function writeAdminDigestLastAt_(nowMs) {
  *   {{sent:boolean, reason:string, errorCount:number, weeklyMissing:boolean, recipientCount:number,
  *     lines:string[], message:string}}
  *     `reason`：`DISABLED`／`NOTHING_TO_REPORT`／`DRY_RUN`／`SENT`／`NO_RECIPIENTS`／`NOT_ALLOWED`／
- *     `SEND_FAILED`／`DUPLICATE`（今日已由另一次執行負責）／`CLAIM_FAILED`／`ERROR`。
+ *     `SEND_FAILED`／`ERROR`。
  */
 function runAdminDailyDigest_(options) {
   var opts = options || {};
@@ -353,24 +353,6 @@ function runAdminDailyDigest_(options) {
     // ---- 組信 ----
     var rendered = renderAdminDigestMail_(lines, out.errorCount);
     var dryRun = isDryRun_();
-    // 獨立審查 A-06：兩個帳戶各有每日觸發器時，同一日只寄一次。
-    var claim = claimScheduledSend_('ADMIN_DIGEST', todayIso, dryRun, nowMs);
-    if (!claim.claimed) {
-      out.reason = claim.reason === 'ALREADY' ? 'DUPLICATE' : 'CLAIM_FAILED';
-      if (claim.reason === 'ALREADY') {
-        out.message = '今日的管理員摘要已由另一次執行負責，這一次不寄。';
-        appendAuditLog_({
-          action: 'ADMIN_DIGEST_DUPLICATE', sheetName: SHEETS.SEND_LOG, rowKey: todayIso, notes: out.message
-        });
-      } else {
-        out.message = '管理員摘要登記不到，為免重複寄出，這一次不寄：' + claim.message;
-        appendErrorLog_({
-          source: ERROR_LOG_SOURCE.TRIGGER, functionName: 'runAdminDailyDigest_',
-          errorCode: 'ADMIN_DIGEST_CLAIM_FAILED', message: out.message
-        });
-      }
-      return out;
-    }
     out.recipientCount = recipients.addresses.length;
 
     if (dryRun) {
@@ -408,8 +390,6 @@ function runAdminDailyDigest_(options) {
     writeSendLogRows_(sendLogRows);
 
     if (sentCount === 0) {
-      // 一封都沒有寄出：撤回登記，另一個帳戶的觸發器可以補寄（不會重複）。
-      releaseScheduledSend_('ADMIN_DIGEST', todayIso, dryRun);
       out.reason = failed.length > 0 ? 'SEND_FAILED' : 'NOT_ALLOWED';
       out.message = failed.length > 0
         ? '管理員摘要全部寄不出（第一個錯誤：' + failed[0] + '），詳情見 SendLog。'

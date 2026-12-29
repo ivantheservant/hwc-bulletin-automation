@@ -54,7 +54,7 @@ function sendBulletinForDate_(isoDate, options) {
     var schema = checkSheetSchema_();
     if (!schema.ok) {
       var schemaErr = new Error(
-        '工作表結構落後於程式碼（' + buildSchemaMismatchSummary_(schema) + '），拒絕寄送。' + buildSchemaFixAdvice_(schema)
+        '工作表結構落後於程式碼（' + buildSchemaMismatchSummary_(schema) + '），拒絕寄送。請先在試算表按「初始化工作表」。'
       );
       schemaErr.code = 'SCHEMA_OUTDATED';
       throw schemaErr;
@@ -170,8 +170,7 @@ function sendBulletinForDate_(isoDate, options) {
   var failedCount = 0;
   // 2026-11-02：不在 Config EMAIL_ALLOWLIST 的收件人（src/MailGuard.gs），SendLog 記 NOT_ALLOWED。
   var blockedCount = 0;
-  // 獨立審查 A-11：正式寄出時每寄一封就記一行，寄到一半被中斷，已寄出的仍然有紀錄。
-  var sendLog = createSendLogger_(dryRun);
+  var sendLogRows = [];
 
   recipientsResult.recipients.forEach(function (recipient) {
     var status;
@@ -201,7 +200,7 @@ function sendBulletinForDate_(isoDate, options) {
       }
     }
 
-    sendLog.add({
+    sendLogRows.push({
       TIMESTAMP: new Date(),
       SERVICE_DATE: normalizeDate_(isoDate),
       RECIPIENT_EMAIL: sanitizeCellText_(recipient.email),
@@ -217,7 +216,7 @@ function sendBulletinForDate_(isoDate, options) {
     });
   });
 
-  sendLog.finish();
+  writeSendLogRows_(sendLogRows);
 
   // 2026-11-02：一封都沒有寄（全部不在寄送名單）就不可以標成已寄出。
   if (!dryRun && failedCount === 0 && sentCount > 0) {
@@ -322,53 +321,6 @@ function writeSendLogRows_(rows) {
   writeSheet_(SHEETS.SEND_LOG, list);
   return batchId;
 }
-
-/**
- * 用途：獨立審查 A-11：一次寄送的 SendLog 記錄器，整次寄送共用同一個批次編號。
- *   正式寄出：`add()` 即時寫一行並 flush（指令碼在寄到一半時被硬中斷，已寄出的仍然有紀錄）；寫不到只記
- *   ErrorLog、不拋出——信已經寄出，不可以當作寄失敗，亦不可以因而重寄。
- *   試行（沒有真的寄）：照舊在 `finish()` 一次過寫入。
- * Args:
- *   dryRun {boolean} 是不是試行。
- * Returns:
- *   {{add:function(Object), finish:function()}}
- */
-function createSendLogger_(dryRun) {
-  if (dryRun) {
-    var pending = [];
-    return {
-      add: function (row) { pending.push(row); },
-      finish: function () { writeSendLogRows_(pending); }
-    };
-  }
-  // 批次編號在寄第一封之前造好。
-  var batchId = sanitizeCellText_(newSendBatchId_());
-  return {
-    add: function (row) {
-      try {
-        row.BATCH_ID = batchId;
-        var write = function () {
-          writeSheet_(SHEETS.SEND_LOG, [row]);
-          SpreadsheetApp.flush();
-        };
-        // 鎖是避免兩次寄送同時寫同一行；拿不到鎖亦照寫——有紀錄比沒有好。
-        withScriptLock_('createSendLogger_', SEND_LOG_LOCK_WAIT_MS_, write, write);
-      } catch (err) {
-        appendErrorLog_({
-          source: ERROR_LOG_SOURCE.SERVER, functionName: 'createSendLogger_',
-          errorCode: 'SEND_LOG_WRITE_FAILED',
-          message: '寄給 ' + row.RECIPIENT_EMAIL + ' 的一封（' + row.STATUS + '）寫不到 SendLog：'
-            + ((err && err.message) ? err.message : String(err)) + '　信件狀況不受影響，請勿因此重寄。',
-          detail: buildErrorDetail_(err, { argsSummary: 'batchId=' + batchId })
-        });
-      }
-    },
-    finish: function () {}
-  };
-}
-
-/** 寫一行 SendLog 時最多等指令碼鎖多久（毫秒）。 */
-var SEND_LOG_LOCK_WAIT_MS_ = 10000;
 
 /**
  * 用途：造一個這一次寄出獨有的批次編號。
