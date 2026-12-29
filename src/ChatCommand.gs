@@ -241,7 +241,7 @@ function planChatFill_(plan, row) {
  * Args:
  *   plan {Object}　row {Object}
  * Returns:
- *   {void} 合格時 `row.change`＝`{duty:[{postId, slotIndex, label, name, rosterName}]}`；`row.code` 是指令寫的確認碼。
+ *   {void} 合格時 `row.change`＝`{duty:[{postId, slotIndex, label, bulletinName, rosterName}]}`；`row.code` 是指令寫的確認碼。
  */
 function planChatRoster_(plan, row) {
   var content = row.fields[CHAT_FIELDS_.CONTENT] || '';
@@ -255,7 +255,7 @@ function planChatRoster_(plan, row) {
     row.code = m[1];
   }
   var items = getRosterFetchCandidates_(plan.isoDate).rows.map(function (r) {
-    return { postId: r.postId, slotIndex: r.slotIndex, label: r.postLabel, name: String(r.bulletinName || ''), rosterName: String(r.rosterName || '') };
+    return { postId: r.postId, slotIndex: r.slotIndex, label: r.postLabel, bulletinName: String(r.bulletinName || ''), rosterName: String(r.rosterName || '') };
   });
   if (items.length === 0) {
     row.status = CHAT_STATUS_.SAME;
@@ -265,7 +265,7 @@ function planChatRoster_(plan, row) {
   row.status = CHAT_STATUS_.READY;
   row.change = { duty: items };
   row.reply = '會有 ' + items.length + ' 個崗位改回職事表的名字；' + (row.code ? '執行時核對確認碼' : '第一次提交只回覆影響和確認碼，不會更改');
-  row.lines = items.map(function (d) { return d.label + '：' + d.name + ' → ' + d.rosterName; });
+  row.lines = items.map(function (d) { return d.label + '：' + d.bulletinName + ' → ' + d.rosterName; });
 }
 
 /**

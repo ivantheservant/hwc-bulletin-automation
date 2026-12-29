@@ -279,7 +279,7 @@ function runChatRoster_(plan, rows, ctx) {
     return;
   }
   var result = fetchFromRosterForWebApp_(plan.isoDate, items.map(function (d) { return { postId: d.postId, slotIndex: d.slotIndex }; }));
-  row.logged = items.map(function (d) { return { type: 'DUTY', postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.name, after: '' }; });
+  row.logged = items.map(function (d) { return { type: 'DUTY', postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.bulletinName, after: '' }; });
   forgetReadSheetMemo_();
   var left = getRosterFetchCandidates_(plan.isoDate).rows.length;
   row.status = left > 0 ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;

@@ -5322,7 +5322,8 @@
   function buildChatBatchElement(batch) {
     var box = el('div', 'chat-batch');
     var title = el('h4');
-    title.textContent = '批次 ' + (batch.id || '（未能讀取）') + (batch.sourceId && batch.sourceId !== batch.id ? '（指令寫 ' + batch.sourceId + '）' : '')
+    var batchId = batch.id || '';
+    title.textContent = '批次 ' + (batchId || '（未能讀取）') + (batch.sourceId && batch.sourceId !== batchId ? '（指令寫 ' + batch.sourceId + '）' : '')
       + '｜主日 ' + (batch.isoDate || '（不正確）') + (batch.at ? '｜' + batch.at : '') + (batch.fileName ? '｜檔案 ' + batch.fileName : '')
       + (batch.status ? '｜' + batch.status : '');
     box.appendChild(title);

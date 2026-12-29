@@ -90,8 +90,9 @@ function hideChatCodes_(text) {
  */
 function chatResultLines_(plan, options) {
   var o = options || {};
+  var sourceId = plan.id;
   var lines = [(o.checked ? '核對結果（未執行）' : '執行結果') + '｜批次 ' + plan.logId
-    + (plan.logId !== plan.id ? '（指令寫 ' + plan.id + '，這個編號已經用過）' : '') + '｜主日 ' + (plan.isoDate || '（不正確）')];
+    + (plan.logId !== sourceId ? '（指令寫 ' + sourceId + '，這個編號已經用過）' : '') + '｜主日 ' + (plan.isoDate || '（不正確）')];
   if (o.fileName) lines.push('檔案：' + o.fileName);
   if (plan.error) lines.push('整批沒有執行：' + plan.error);
   plan.rows.forEach(function (r) {

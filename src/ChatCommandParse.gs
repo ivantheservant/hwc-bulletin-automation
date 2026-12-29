@@ -198,8 +198,8 @@ function extractChatBatches_(text) {
   var seen = {};
   batches.forEach(function (b) {
     if (b.error) return;
-    var key = b.isoDate + '|' + b.id;
-    if (seen[key]) b.error = '批次編號 ' + b.id + ' 在同一段文字中出現多過一次，只處理第一次';
+    var key = [b.isoDate, b.id].join('|');
+    if (seen[key]) b.error = '批次編號 ' + key.split('|')[1] + ' 在同一段文字中出現多過一次，只處理第一次';
     seen[key] = true;
   });
   return batches;
@@ -214,8 +214,9 @@ function extractChatBatches_(text) {
  *   {string} 不對的地方；空字串＝完整。
  */
 function checkChatBatchEnd_(batch, endId, endText) {
-  if (endId !== batch.id) {
-    return '批次編號前後不同：「#指令」是 ' + batch.id + '，「#完」是 ' + (endId || '（沒有寫）');
+  var startId = batch.id;
+  if (endId !== startId) {
+    return '批次編號前後不同：「#指令」是 ' + startId + '，「#完」是 ' + (endId || '（沒有寫）');
   }
   var m = /最後編號\D*(\d+)/.exec(endText);
   if (!m) return '「#完」這一行沒有寫最後編號';
