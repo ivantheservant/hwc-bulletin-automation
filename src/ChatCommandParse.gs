@@ -67,6 +67,31 @@ function chatHalfWidth_(text) {
     .replace(/[\u3000\u00a0]/g, ' ');
 }
 
+/** 固定的簡繁對照：同一位置的字互相對應。只用於動作名稱、項目名稱和欄位標籤（見 `chatNameKey_()`）；表以外的字不會轉換。 */
+var CHAT_SIMPLIFIED_ = '询职发布状态预览连结写栏员单项内制档电邮给还设这周别来确认码标题范乐经处诵读复诗颂赞称证讲应数献区块礼会体删与语粤华祷统计儿报团财录记执仪导领师传译响摄顾圣长欢车场务总钢弹灯视网络后编号汇';
+var CHAT_TRADITIONAL_ = '詢職發佈狀態預覽連結寫欄員單項內製檔電郵給還設這週別來確認碼標題範樂經處誦讀覆詩頌讚稱證講應數獻區塊禮會體刪與語粵華禱統計兒報團財錄記執儀導領師傳譯響攝顧聖長歡車場務總鋼彈燈視網絡後編號匯';
+
+/**
+ * 用途：比較名稱用：`chatKey_()` 之後，簡體字按對照表轉為繁體。純函式。
+ *   ⚠️ 只可以用來認動作名稱、項目名稱和欄位標籤；「內容=」等文字一律保持原樣，不可以經這裏。
+ * Args:
+ *   text {*}
+ * Returns:
+ *   {string}
+ */
+function chatNameKey_(text) {
+  return chatKey_(text).split('').map(function (c) {
+    var i = CHAT_SIMPLIFIED_.indexOf(c);
+    return i === -1 ? c : CHAT_TRADITIONAL_.charAt(i);
+  }).join('');
+}
+
+/** 用途：在清單內找相同的名稱（容許簡體），回傳清單內的正式寫法；找不到回空字串。純函式。 */
+function findChatName_(list, text) {
+  var key = chatNameKey_(text);
+  return key ? (list.filter(function (n) { return chatNameKey_(n) === key; })[0] || '') : '';
+}
+
 /**
  * 用途：比較用的文字：全形轉半形、去掉全部空白與換行記號、英文轉小寫。純函式。
  * Args:
@@ -102,7 +127,13 @@ function cleanChatLine_(line) {
  *   {string[]}
  */
 function splitChatLines_(text) {
-  var names = Object.keys(CHAT_ACTIONS_).map(function (k) { return CHAT_ACTIONS_[k]; }).join('|');
+  // 每個字容許簡體寫法。
+  var names = Object.keys(CHAT_ACTIONS_).map(function (k) {
+    return CHAT_ACTIONS_[k].split('').map(function (c) {
+      var i = CHAT_TRADITIONAL_.indexOf(c);
+      return i === -1 ? c : '[' + c + CHAT_SIMPLIFIED_.charAt(i) + ']';
+    }).join('');
+  }).join('|');
   var row = new RegExp('(\\s)([0-9０-９]+\\s*[.、)）]?\\s*[｜|]\\s*(?:' + names + ')\\s*(?=[｜|]|\\s|$))', 'g');
   return String(text === null || text === undefined ? '' : text)
     .replace(/[\s\\]*(?=[#＃]\s*(?:指令|完)\s*[｜|]\s*[A-Za-z0-9Ａ-Ｚａ-ｚ０-９])/g, '\n')
@@ -120,11 +151,12 @@ function splitChatLines_(text) {
 function parseChatRow_(no, parts) {
   var out = { no: no, action: String(parts[0] || '').replace(/\s+/g, ''), fields: {}, error: '' };
   var known = Object.keys(CHAT_FIELDS_).map(function (k) { return CHAT_FIELDS_[k]; });
+  out.action = findChatName_(Object.keys(CHAT_ACTIONS_).map(function (k) { return CHAT_ACTIONS_[k]; }), out.action) || out.action;
   var last = '';
   parts.slice(1).forEach(function (part) {
     if (part.trim() === '') return;
     var m = /^\s*([^=＝]+?)\s*[=＝]([\s\S]*)$/.exec(part);
-    var label = m ? m[1].replace(/\s+/g, '') : '';
+    var label = m ? (findChatName_(known, m[1]) || m[1].replace(/\s+/g, '')) : '';
     // 「原文」照抄別人的說話，裏面可以有「｜」；其他項目不可以。
     if (last === CHAT_FIELDS_.SOURCE_TEXT && known.indexOf(label) === -1) {
       out.fields[last] += '｜' + part.trim();
@@ -240,7 +272,7 @@ function checkChatBatchEnd_(batch, endId, endText) {
   if (endId !== startId) {
     return '批次編號前後不同：「#指令」是 ' + startId + '，「#完」是 ' + (endId || '（沒有寫）');
   }
-  var m = /最後編號\D*(\d+)/.exec(endText);
+  var m = /最[後后][編编][號号]\D*(\d+)/.exec(endText);
   if (!m) return '「#完」這一行沒有寫最後編號';
   var last = Number(m[1]);
   var count = {};

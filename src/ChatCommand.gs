@@ -43,17 +43,17 @@ function chatFillFieldDefs_(weekRow) {
  * 用途：不可以經指令填寫的欄位名稱 → 原因。
  * Args: （無）
  * Returns:
- *   {Object<string,string>} 鍵是 `chatKey_()` 之後的名稱。
+ *   {Object<string,string>} 鍵是 `chatNameKey_()` 之後的名稱。
  */
 function chatClosedFieldReasons_() {
   var out = {};
   var sheetReason = '這一項的資料來源是內容表，不經指令填寫；請在內容表填寫，系統會自動匯入';
   var labels = webAppWeekFieldLabels_();
-  contentSheetOwnedWeekKeys_().forEach(function (key) { out[chatKey_(labels[key] || key)] = sheetReason; });
-  contentSheetOwnedListTypes_().forEach(function (type) { out[chatKey_(CONTENT_SHEET_READONLY_LABELS[type] || type)] = sheetReason; });
+  contentSheetOwnedWeekKeys_().forEach(function (key) { out[chatNameKey_(labels[key] || key)] = sheetReason; });
+  contentSheetOwnedListTypes_().forEach(function (type) { out[chatNameKey_(CONTENT_SHEET_READONLY_LABELS[type] || type)] = sheetReason; });
   ['家事報告', '代禱事項', '代禱', '團契', '團契聚會', '本週團契聚會', '奉獻', '財政', '財政報告', '月度財政報告', '人數', '崇拜人數', '上週崇拜人數', '讀經', '講題', '回應詩']
-    .forEach(function (name) { out[chatKey_(name)] = sheetReason; });
-  CHAT_EXCLUDED_WEEK_KEYS_.forEach(function (key) { out[chatKey_(labels[key] || key)] = '要用「排列次序」「移除項目」「放回項目」或「加入程序」'; });
+    .forEach(function (name) { out[chatNameKey_(name)] = sheetReason; });
+  CHAT_EXCLUDED_WEEK_KEYS_.forEach(function (key) { out[chatNameKey_(labels[key] || key)] = '要用「排列次序」「移除項目」「放回項目」或「加入程序」'; });
   return out;
 }
 
@@ -176,7 +176,7 @@ function planChatRow_(plan, row, log, options) {
   var specs = chatActionSpecs_();
   var spec = specs[row.action];
   if (!spec) {
-    var action = row.action.toLowerCase();
+    var action = chatNameKey_(row.action);
     var refused = CHAT_REFUSED_ACTION_WORDS_.some(function (w) { return action.indexOf(w) !== -1; });
     badChatRow_(row, refused ? '「' + row.action + '」不可以經指令做，請使用填寫介面，或者聯絡系統管理員'
       : '不認識「' + row.action + '」這個動作；可以用的動作：' + Object.keys(specs).join('、'));
@@ -242,9 +242,9 @@ function planChatFill_(plan, row) {
   var name = row.fields[CHAT_FIELDS_.TARGET];
   if (!name) { bad('沒有寫「欄位=」'); return; }
   var defs = chatFillFieldDefs_(plan.week.row);
-  var def = defs.filter(function (d) { return chatKey_(d.label) === chatKey_(name); })[0];
+  var def = defs.filter(function (d) { return chatNameKey_(d.label) === chatNameKey_(name); })[0];
   if (!def) {
-    var closed = chatClosedFieldReasons_()[chatKey_(name)];
+    var closed = chatClosedFieldReasons_()[chatNameKey_(name)];
     if (closed && closed.indexOf('內容表') !== -1) row.lines = chatContentSheetHint_(plan.isoDate);
     bad(closed ? '「' + name + '」' + closed
       : '沒有「' + name + '」這個欄位；可以填寫：' + defs.map(function (d) { return d.label; }).join('、'));
@@ -336,25 +336,28 @@ function planChatRestore_(plan, row, log) {
   var dutyBack = [];
   var lines = [];
   var same = 0;
+  var left = 0;                                            // 改過而沒有還原的項目（已寄出的電郵、已製作的檔案不算）。
   var labels = webAppWeekFieldLabels_();
   target.slice().reverse().forEach(function (r) {
     if (r.STATUS === CHAT_STATUS_.BROKEN) {
+      left++;
       lines.push('不會還原｜第 ' + r.LINE_NO + ' 行：執行到一半停止，沒有完整記錄；請用「' + CHAT_ACTIONS_.QUERY_VERSIONS + '」和「' + CHAT_ACTIONS_.RESTORE_VERSION + '」處理');
       return;
     }
     // 「失敗」而有改動記錄，即是出錯之前已經寫入。
-    if (r.STATUS !== CHAT_STATUS_.DONE && !(r.STATUS === CHAT_STATUS_.FAILED && r.CHANGES_JSON)) return;
+    // 「需要處理」而有改動記錄，即是只還原了一部分的「還原批次」。
+    if (r.STATUS !== CHAT_STATUS_.DONE && !((r.STATUS === CHAT_STATUS_.FAILED || r.STATUS === CHAT_STATUS_.OPEN) && r.CHANGES_JSON)) return;
     var head = '第 ' + r.LINE_NO + ' 行：';
     if (r.ACTION === CHAT_ACTIONS_.MAIL || r.ACTION === CHAT_ACTIONS_.SEND) { lines.push('不會還原｜' + head + '電郵已經寄出，不可以收回'); return; }
     if (r.ACTION === CHAT_ACTIONS_.PUBLISH) { lines.push('不會還原｜' + head + '已經發佈，不可以收回；請再發佈正確的版本'); return; }
     if (r.ACTION === CHAT_ACTIONS_.FILE) { lines.push('不會還原｜' + head + '只是製作檔案，沒有改動週報'); return; }
-    if (!r.CHANGES_JSON) { lines.push('不會還原｜' + head + '沒有改動記錄，請在填寫介面的「版本記錄」處理'); return; }
+    if (!r.CHANGES_JSON) { left++; lines.push('不會還原｜' + head + '沒有改動記錄，請在填寫介面的「版本記錄」處理'); return; }
     var changes = null;
     try { changes = JSON.parse(r.CHANGES_JSON); } catch (err) { changes = null; }
     var readable = Array.isArray(changes) && changes.every(function (c) {
       return c && (c.type === 'WITH' || (c.type === 'FIELD' && labels[c.key]) || (c.type === 'DUTY' && c.postId));
     });
-    if (!readable) { lines.push('不會還原｜' + head + '改動記錄讀不到，請在填寫介面的「版本記錄」處理'); return; }
+    if (!readable) { left++; lines.push('不會還原｜' + head + '改動記錄讀不到，請在填寫介面的「版本記錄」處理'); return; }
     changes.forEach(function (c) {
       if (c.type === 'WITH') return;                       // 和同一批另一行一併記錄。
       if (c.type === 'FIELD') {
@@ -364,6 +367,7 @@ function planChatRestore_(plan, row, log) {
         var before = chatSnapshotValue_(plan.isoDate, c);
         if (now === before) { same++; return; }
         if (now !== c.after) {
+          left++;
           lines.push('不會還原｜' + head + label + '之後已經被改過，現時是「' + (chatFieldText_(c.key, now) || '（未填）') + '」');
           return;
         }
@@ -374,11 +378,12 @@ function planChatRestore_(plan, row, log) {
       // 「下週」的崗位記在下一個主日：那一個主日已經發佈或封存就不還原。
       var dutyIso = c.isoDate || plan.isoDate;
       var blocked = dutyIso === plan.isoDate ? '' : (readChatWeek_(dutyIso).problem || readChatWeek_(dutyIso).writeBlock);
-      if (blocked) { lines.push('不會還原｜' + head + c.label + '：' + blocked); return; }
+      if (blocked) { left++; lines.push('不會還原｜' + head + c.label + '：' + blocked); return; }
       var activeName = chatActiveOverride_(dutyIso, c.postId, c.slotIndex);
       // before／after＝介面改過的名字；空字串＝跟隨職事表。
       if (activeName === c.before) { same++; return; }
       if (activeName !== c.after) {
+        left++;
         lines.push('不會還原｜' + head + c.label + '之後已經被改過，現時是「' + (activeName || '跟隨職事表') + '」');
         return;
       }
@@ -393,7 +398,8 @@ function planChatRestore_(plan, row, log) {
     return;
   }
   row.status = CHAT_STATUS_.READY;
-  row.reply = '還原批次 ' + id + '：' + (fields.length + dutyBack.length) + ' 項';
+  row.reply = '還原批次 ' + id + '：' + (fields.length + dutyBack.length) + ' 項' + (left ? '；⚠ 有 ' + left + ' 項不會還原' : '');
+  row.notRestored = left;
   row.change = { fields: fields, dutyBack: dutyBack };
 }
 
@@ -442,7 +448,7 @@ function refuseChatClashes_(rows) {
     list.filter(live).forEach(function (r) { var k = keyOf(r); (by[k] = by[k] || []).push(r); });
     Object.keys(by).forEach(function (k) { if (by[k].length > 1) clash(by[k], reply(by[k])); });
   }
-  twice(rows.filter(function (r) { return r.action === A.FILL || r.action === A.DUTY; }), function (r) { return r.action + chatKey_(r.fields[CHAT_FIELDS_.TARGET]); },
+  twice(rows.filter(function (r) { return r.action === A.FILL || r.action === A.DUTY; }), function (r) { return r.action + chatNameKey_(r.fields[CHAT_FIELDS_.TARGET]); },
     function (list) { return '同一批內，第 ' + numbers(list) + ' 行寫了同一個欄位，不知道以哪一行為準'; });
   twice(rows.filter(function (r) { return r.op && (r.op.kind === 'ORDER' || r.op.kind === 'MOVE'); }), function (r) { return r.op.type; },
     function (list) { return '同一批內，第 ' + numbers(list) + ' 行排了同一張表的次序；請合併成一行'; });

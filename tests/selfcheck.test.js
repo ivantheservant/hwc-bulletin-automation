@@ -843,6 +843,10 @@ function recordingUi(store) {
 /** 在 sandbox 的假 ScriptApp 上補 requireAllScopes／AuthMode，記錄每次呼叫。 */
 function installRequireAllScopes(sandbox, behaviour) {
   const calls = [];
+  sandbox.ScriptApp.AuthorizationStatus = { REQUIRED: 'REQUIRED', NOT_REQUIRED: 'NOT_REQUIRED' };
+  sandbox.ScriptApp.getAuthorizationInfo = function () {
+    return { getAuthorizationStatus: function () { return behaviour && behaviour.throwError ? 'REQUIRED' : 'NOT_REQUIRED'; } };
+  };
   sandbox.ScriptApp.AuthMode = { FULL: 'FULL_MODE', LIMITED: 'LIMITED_MODE', NONE: 'NONE_MODE' };
   sandbox.ScriptApp.requireAllScopes = function (mode) {
     calls.push(mode);
@@ -893,26 +897,21 @@ test('G1 menuAuthorizeAllScopes_：成功 → 呼叫 ScriptApp.requireAllScopes(
   assert.strictEqual(env.sandbox.readSheet_('ErrorLog').length, 0);
 });
 
-test('G1 menuAuthorizeAllScopes_：授權未完成（requireAllScopes 拋錯）→ 寫一筆 ErrorLog（MENU／menuAuthorizeAllScopes_），對話框顯示原因與指引，不會講「已核准」', function () {
+test('G1 menuAuthorizeAllScopes_：授權未完成 → 先顯示編輯器的做法，再原樣拋出例外（接住的話 Google 不會彈出授權頁）；不寫 ErrorLog、不會講「已核准」', function () {
   const store = {};
   const env = makeEnv({ fillEnvOptions: { ui: recordingUi(store) } });
   const calls = installRequireAllScopes(env.sandbox, {
     throwError: new Error('Authorization is required to perform that action.')
   });
 
-  env.sandbox.menuAuthorizeAllScopes_();
+  assert.throws(function () { env.sandbox.menuAuthorizeAllScopes_(); }, /Authorization is required/);
 
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(store.alerts.length, 1);
-  assert.strictEqual(store.alerts[0].title, '重新授權失敗');
-  assert.ok(store.alerts[0].message.indexOf('Authorization is required') !== -1, store.alerts[0].message);
+  assert.strictEqual(store.alerts[0].title, '重新授權');
   assert.ok(store.alerts[0].message.indexOf('authorizeAllScopes') !== -1, store.alerts[0].message);
-  assert.ok(store.alerts[0].message.indexOf('已核准') === -1, '失敗時不可以講已核准：' + store.alerts[0].message);
-
-  const errors = env.sandbox.readSheet_('ErrorLog');
-  assert.strictEqual(errors.length, 1);
-  assert.strictEqual(errors[0].SOURCE, 'MENU');
-  assert.strictEqual(errors[0].FUNCTION_NAME, 'menuAuthorizeAllScopes_');
+  assert.ok(store.alerts[0].message.indexOf('已核准') === -1, '未授權時不可以講已核准：' + store.alerts[0].message);
+  assert.strictEqual(env.sandbox.readSheet_('ErrorLog').length, 0);
 });
 
 test('G1 authorizeAllScopes：公開函式（名稱沒有底線結尾，編輯器下拉看得到），呼叫 requireAllScopes(FULL) 之後 Logger.log「全部授權範圍已核准。」；授權未完成時例外照樣拋出、不記「已核准」', function () {

@@ -75,8 +75,8 @@ function sendChatSelfMail_(email, subject, body, attachments) {
  */
 function hideChatCodes_(text) {
   return String(text === null || text === undefined ? '' : text)
-    .replace(/(確認碼[^\d０-９\n]{0,8})[0-9０-９]{4}(?![0-9０-９-])/g, '$1（已略去）')
-    .replace(/(內容\s*[=＝]\s*)[0-9０-９]{4}(?![0-9０-９-])(?=\s*(?:[｜|]|$))/g, '$1（已略去）');
+    .replace(/([確确][認认][碼码][^\d０-９\n]{0,8})[0-9０-９]{4}(?![0-9０-９-])/g, '$1（已略去）')
+    .replace(/([內内]容\s*[=＝]\s*)[0-9０-９]{4}(?![0-9０-９-])(?=\s*(?:[｜|]|$))/g, '$1（已略去）');
 }
 
 /**
@@ -114,7 +114,7 @@ function chatResultLines_(plan, options) {
  */
 function sendChatResultMail_(email, plan, status, fileName) {
   var body = chatResultLines_(plan, { fileName: fileName, withCode: true }).concat(['',
-    '不合格或沒有執行的項目，請改正之後用新的批次編號再提交。「失敗」的項目可能已經寫入一部分，請照該行的說明處理；其餘未列為「已執行」的項目，沒有改動週報。',
+    '不合格或沒有執行的項目，請改正之後用新的批次編號再提交。「失敗」和「需要處理」的項目可能已經寫入一部分，請照該行的說明處理；其餘未列為「已執行」的項目，沒有改動週報。',
     '這封電郵只寄給提交人，請不要把確認碼轉交其他人。']).join('\n');
   return sendChatSelfMail_(email, congregationName_() + '週報 AI 助手：' + (plan.isoDate || '主日不正確') + ' 批次 ' + plan.logId + '　' + status, body);
 }

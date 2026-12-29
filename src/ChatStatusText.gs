@@ -18,8 +18,9 @@
 var CHAT_STATUS_HARD_LIMIT_ = 12000;
 /** 每一項內容最多多少字，由寬至窄逐級試。 */
 var CHAT_STATUS_CLIP_STEPS_ = [400, 160, 80, 40];
-/** 內容表連結在略去其他連結之前的記號。 */
+/** 內容表連結、分頁編號在略去其他連結和電話之前的記號。 */
 var CHAT_LINK_TOKEN_ = '〔內容表連結';
+var CHAT_TAB_TOKEN_ = '〔分頁編號';
 /** Script Property：有改動，要更新「週報現況」。 */
 var CHAT_STATUS_DIRTY_PROP_ = 'CHAT_STATUS_DIRTY';
 
@@ -139,14 +140,17 @@ function buildChatStatusText_(options) {
     }
   });
   var links = [];
+  var gids = [];
   var head = chatStatusHeadLines_(o.nowMs, today, sundays).concat(['', '【內容表】'], Object.keys(guides).sort().map(function (q) {
     if (!guides[q].url) return q + ' 內容表=未有，或者讀不到';
     links.push(guides[q].url);
-    return q + ' 內容表=' + CHAT_LINK_TOKEN_ + links.length + '〕' + (guides[q].tabs ? '；分頁編號（在連結後面加 #gid=編號，直接打開該分頁）：' + guides[q].tabs : '');
+    return q + ' 內容表=' + CHAT_LINK_TOKEN_ + links.length + '〕' + (guides[q].tabs.length ? '；分頁編號（在連結後面加 #gid=編號，直接打開該分頁）：'
+      + guides[q].tabs.map(function (t) { gids.push(t.gid); return t.tabName + ' ' + CHAT_TAB_TOKEN_ + gids.length + '〕'; }).join('、') : '');
   }), chatContentTabLines_());
-  // 真正的連結在略去其他連結之後才放入。
+  // 真正的連結和分頁編號（十位數字，會被當作電話）在略去其他內容之後才放入。
   function withLinks(text) {
-    return links.reduce(function (t, url, i) { return t.split(CHAT_LINK_TOKEN_ + (i + 1) + '〕').join(url); }, text);
+    var out = links.reduce(function (t, url, i) { return t.split(CHAT_LINK_TOKEN_ + (i + 1) + '〕').join(url); }, text);
+    return gids.reduce(function (t, gid, i) { return t.split(CHAT_TAB_TOKEN_ + (i + 1) + '〕').join(gid); }, out);
   }
   function compose(clip, detailCount) {
     // 由最遠的主日開始略去；已過的主日排在最前，所以先保留「今日及之後」最近的。
@@ -217,7 +221,7 @@ function chatStatusHeadLines_(nowMs, today, sundays) {
     [A.HIDE, A.SHOW].join('、') + '=「欄位=」同上，「原本=」次序碼，「內容=」編號；只影響這一週',
     A.ADD + '=「欄位=」項目名稱、「原本=」程序表次序碼、「內容=」、「位置=」編號之後或最前或最後、「立坐=」坐或立',
     A.IMPORT + '=立即把內容表的改動帶入這個主日（平日會自動做）',
-    A.FILE + '、' + A.MAIL + '=「內容=」Word、PDF，或者 Word 和 PDF',
+    A.FILE + '、' + A.MAIL + '=「內容=」Word、PDF，或者 Word 和 PDF（PDF 只供閱讀，列印請用 Word）',
     A.RESTORE + '=「內容=」批次編號',
     A.SPECIAL_ADD + '=第一行寫那一日的日期，「內容=」名稱；' + A.SPECIAL_SOURCE + '=「內容=」另外填寫或跟上一個主日',
     '要分兩次提交，第二次加「確認碼=」和用戶提供的 4 個數字=' + [A.ROSTER, A.RESTORE_VERSION, A.RESET, A.SPECIAL_CANCEL, A.SEND, A.PUBLISH].join('、'),

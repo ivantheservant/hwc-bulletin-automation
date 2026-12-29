@@ -535,7 +535,7 @@ test('T-24 還原時資料已再更改：只還原未再改過的項目，其餘
   env.run(cmd('B1', D2, ['填寫欄位｜欄位=序樂｜內容=甲', '填寫欄位｜欄位=詩歌頌讚｜原本=詩歌甲｜內容=詩歌乙']));
   env.run(fill('B2', '別人改的', D2, '甲'));
   const r = row(env.run(cmd('B3', D2, ['還原批次｜內容=B1'])));
-  assert.strictEqual(r.status, '已執行');
+  assert.strictEqual(r.status, '需要處理', '只還原了一部分');
   assert.ok(r.lines.some(function (l) { return /不會還原.*序樂之後已經被改過，現時是「別人改的」/.test(l); }), JSON.stringify(r.lines));
   assert.deepStrictEqual([env.week(D2).PRELUDE, env.week(D2).HYMN_PRAISE], ['別人改的', '詩歌甲']);
   const twice = row(env.run(cmd('B4', D2, ['還原批次｜內容=B1'])));

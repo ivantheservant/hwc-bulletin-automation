@@ -43,11 +43,11 @@ function chatContentTabLines_() {
  * Args:
  *   quarterId {string}　sundays {string[]}
  * Returns:
- *   {{url:string, tabs:string, rows:Object<string,string>}} `url` 空字串＝未有內容表；`tabs` 是「分頁名稱 編號」；
+ *   {{url:string, tabs:{tabName:string, gid:string}[], rows:Object<string,string>}} `url` 空字串＝未有內容表；`tabs` 是分頁名稱和編號；
  *     `rows` 是主日 → 「崇拜程序第 7 行；崇拜人數第 6 行（崇拜日期 …）」。
  */
 function readChatContentGuide_(quarterId, sundays) {
-  var out = { url: '', tabs: '', rows: {} };
+  var out = { url: '', tabs: [], rows: {} };
   var entry = null;
   try { entry = findContentSheetRow_(quarterId); } catch (err) { return out; }
   var url = entry ? String(entry.FILE_URL || '').trim() : '';
@@ -60,7 +60,7 @@ function readChatContentGuide_(quarterId, sundays) {
     contentSheetTabDefs_().forEach(function (def) {
       var sheet = book.getSheetByName(def.tabName);
       if (!sheet) return;
-      tabs.push(def.tabName + ' ' + sheet.getSheetId());
+      tabs.push({ tabName: def.tabName, gid: String(sheet.getSheetId()) });
       if (!def.oneRowPerDate) return;
       var byDate = {};
       readContentTabRowsWithRowNo_(sheet, [def.keys[0]]).forEach(function (r) { byDate[normalizeContentCompareValue_(r[def.keys[0]])] = r.__rowNo; });
@@ -70,7 +70,8 @@ function readChatContentGuide_(quarterId, sundays) {
         out.rows[iso] = (out.rows[iso] ? out.rows[iso] + '；' : '') + def.tabName + '第 ' + byDate[wanted] + ' 行' + (def.attendanceDates ? '（崇拜日期 ' + wanted + '）' : '');
       });
     });
-    out.tabs = tabs.join('、');
+    // 分頁編號只可以是數字：它會繞過略去電話的規則（src/ChatStatusText.gs）。
+    out.tabs = tabs.filter(function (t) { return /^\d+$/.test(t.gid); });
   } catch (err) {
     // 行數和分頁編號讀不到：仍然有連結和分頁名稱，使用者可以自己找日期。
   }

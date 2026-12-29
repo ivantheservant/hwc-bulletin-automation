@@ -50,6 +50,11 @@ function chatActionSpecs_() {
   return out;
 }
 
+/** 系統轉換的 PDF：真實環境試過有符號變成方格、文字重疊和換行錯誤。 */
+var CHAT_PDF_NOTICE_ = '⚠ PDF 由系統轉換，版面可能有錯，只供閱讀，列印請用 Word。';
+/** 測試模式下，會寄出電郵的動作在〔核對〕時預先說明。 */
+var CHAT_DRY_RUN_NOTICE_ = '⚠ 現時是測試模式，電郵只會記錄，不會真的寄出';
+
 /** 用途：一行標為不合格。純函式（只改 `row`）。 */
 function badChatRow_(row, reply) {
   row.status = CHAT_STATUS_.BAD;
@@ -112,7 +117,7 @@ function planChatDuty_(plan, row) {
   var name = row.fields[CHAT_FIELDS_.TARGET];
   if (!name) { badChatRow_(row, '沒有寫「欄位=」（崗位名稱）'); return; }
   var slots = chatDutySlots_(chatPlanModel_(plan));
-  var slot = slots.filter(function (s) { return chatKey_(s.slotName) === chatKey_(name); })[0];
+  var slot = slots.filter(function (s) { return chatNameKey_(s.slotName) === chatNameKey_(name); })[0];
   if (!slot) {
     badChatRow_(row, '這個主日沒有「' + name + '」這一格；可以更改：' + slots.map(function (s) { return s.slotName; }).join('、'));
     return;
@@ -124,6 +129,7 @@ function planChatDuty_(plan, row) {
     return;
   }
   var follow = /^(跟隨|改回)?職事表$/.test(content);
+  if (!follow && /^(跟[隨随]|改回)?[職职]事表$/.test(content)) { badChatRow_(row, '要改回職事表的名字，請用繁體寫「內容=跟隨職事表」'); return; }
   if (follow ? !slot.hasOverride : content === slot.now) {
     row.status = CHAT_STATUS_.SAME;
     row.reply = slot.slotName + '現時已經是「' + (slot.now || '（未排定）') + '」' + (follow ? '，跟隨職事表' : '');
@@ -193,7 +199,7 @@ function chatActiveOverride_(isoDate, postId, slotIndex) {
  *   {string} `PROGRAM`、`announcements`、`prayers`、`fellowships`；認不出回空字串。
  */
 function chatArrangeType_(text) {
-  var key = chatKey_(text);
+  var key = chatNameKey_(text);
   if (['程序表', '程序', '崇拜程序'].indexOf(key) !== -1) return 'PROGRAM';
   if (['家事報告', '報告事項'].indexOf(key) !== -1) return 'announcements';
   if (['代禱事項', '代禱'].indexOf(key) !== -1) return 'prayers';
@@ -640,7 +646,8 @@ function planChatFiles_(plan, row) {
   row.reply = row.action === CHAT_ACTIONS_.MAIL
     ? '把 ' + plan.isoDate + ' 的 ' + kinds.join(' 和 ') + ' 寄給提交人'
     : '製作 ' + plan.isoDate + ' 的 ' + kinds.join(' 和 ') + '，存到雲端硬碟，並回覆連結';
-  if (kinds.indexOf('PDF') !== -1) row.lines = ['PDF 由系統轉換，版面可能和 Word 有少許分別；列印之前請先看一次。正式列印和發佈，建議用 Word 開啟之後另存為 PDF。'];
+  if (kinds.indexOf('PDF') !== -1) row.lines.push(CHAT_PDF_NOTICE_ + '要發佈的 PDF，請用 Word 開啟之後另存。');
+  if (row.action === CHAT_ACTIONS_.MAIL && isDryRun_()) row.lines.push(CHAT_DRY_RUN_NOTICE_);
 }
 
 /**
@@ -656,10 +663,10 @@ function runChatFiles_(plan, rows, ctx) {
     if (mail) {
       var sent = sendChatSelfMail_(ctx.email, congregationName_() + '週報 ' + plan.isoDate + '（草稿預覽）',
         '附件是 ' + plan.isoDate + ' 的週報 ' + row.kinds.join(' 和 ') + '，由 AI 助手指令（批次 ' + plan.logId + '）要求。這是草稿，不是正式發佈的版本。'
-          + (pdf ? '\nPDF 由系統轉換，版面可能和 Word 有少許分別，列印之前請先看一次。' : ''),
+          + (pdf ? '\n' + CHAT_PDF_NOTICE_ : ''),
         (row.kinds.indexOf('Word') !== -1 ? [word.blob] : []).concat(pdf ? [pdf] : []));
       row.status = sent.sent ? CHAT_STATUS_.DONE : CHAT_STATUS_.STOPPED;
-      row.reply = sent.sent ? '已把 ' + row.kinds.join(' 和 ') + ' 寄給提交人' : sent.message;
+      row.reply = sent.sent ? '已把 ' + row.kinds.join(' 和 ') + ' 寄給提交人' + (pdf ? '。' + CHAT_PDF_NOTICE_ : '') : sent.message;
       return;
     }
     var links = [];
@@ -675,7 +682,7 @@ function runChatFiles_(plan, rows, ctx) {
         outputSubFolderName_(String(plan.week.row.QUARTER_ID || ''), getConfig_(CONFIG_KEYS.OUTPUT_GROUP_BY_QUARTER, 'TRUE'))).url);
     }
     row.status = CHAT_STATUS_.DONE;
-    row.reply = '已製作，請開啟之後列印。' + links.join('　');
+    row.reply = '已製作。' + links.join('　') + (pdf ? '　' + CHAT_PDF_NOTICE_ : '');
   });
 }
 
@@ -779,7 +786,7 @@ function planChatDeliver_(plan, row) {
       return r.name ? r.name + '（' + r.groupName + '）' : (r.groupName === PUBLISH_GROUP_SELF_ ? '我自己' : r.email);
     }).join('、'));
     if (blocked.length) lines.push('⚠ 其中 ' + blocked.length + ' 位不在寄送名單，不會收到');
-    if (isDryRun_()) lines.push('⚠ 現時是測試模式，電郵只會記錄，不會真的寄出' + (publish ? '；但發佈是真的' : ''));
+    if (isDryRun_()) lines.push(CHAT_DRY_RUN_NOTICE_ + (publish ? '；但發佈是真的' : ''));
   } else if (isDryRun_()) lines.push('⚠ 測試模式只影響寄出；發佈是真的');
   var precheck = buildPublishPrecheck_(plan.isoDate, publish, {});
   lines = lines.concat(precheck.lines.slice(1).filter(Boolean));

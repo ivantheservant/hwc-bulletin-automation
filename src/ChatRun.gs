@@ -72,7 +72,7 @@ function checkChatConfirm_(isoDate, action, email, code, impact) {
       return { ok: false, reason: '確認碼不正確，已經試了 ' + saved.tries + ' 次，這個確認碼已作廢；請重新提交一次，取得新的確認碼', reissue: false };
     }
     writeTimedScriptProperty_(key, JSON.stringify(saved));
-    return { ok: false, reason: '確認碼不正確，沒有執行', reissue: false };
+    return { ok: false, reason: '確認碼不正確，沒有執行；還可以試 ' + (CHAT_CONFIRM_MAX_TRIES_ - saved.tries) + ' 次；請看畫面或電郵內的 4 個數字', reissue: false };
   }
   deleteTimedScriptProperty_(key);
   // 刪不到就不執行，否則同一個確認碼可以再用一次。
@@ -288,9 +288,11 @@ function passChatConfirm_(plan, row, ctx) {
  */
 function closeChatBatch_(plan) {
   var status = chatBatchStatus_(plan.rows);
-  var done = plan.rows.filter(function (r) { return r.status === CHAT_STATUS_.DONE; }).length;
+  var partly = plan.rows.filter(function (r) { return r.status === CHAT_STATUS_.OPEN; });
+  var done = plan.rows.filter(function (r) { return r.status === CHAT_STATUS_.DONE; }).length + partly.length;
   plan.status = status;
-  plan.summary = '共 ' + plan.rows.length + ' 行；' + countChatStatuses_(plan.rows);
+  // 只做了一部分的，在總結寫明：〔最近的批次〕和「週報現況」只顯示總結。
+  plan.summary = '共 ' + plan.rows.length + ' 行；' + countChatStatuses_(plan.rows) + partly.map(function (r) { return '；第 ' + r.no + ' 行' + r.reply; }).join('');
   noteChatLogRow_(plan, plan.headRowNo, { STATUS: status, REPLY: plan.summary });
   if (done > 0) {
     try {
@@ -316,7 +318,7 @@ function chatBatchStatus_(rows) {
   if (has([S.PARTIAL])) return S.PARTIAL;
   if (has([S.FAILED, S.BROKEN])) return S.FAILED;
   if (has([S.WAITING])) return S.WAITING;
-  if (has([S.BAD, S.CONFLICT, S.STOPPED])) return S.OPEN;
+  if (has([S.BAD, S.CONFLICT, S.STOPPED, S.OPEN])) return S.OPEN;
   return S.DONE;
 }
 
@@ -400,6 +402,10 @@ function runChatRestore_(plan, rows) {
     .concat(back.dutyBack.map(function (d) { return { type: 'DUTY', isoDate: d.isoDate, postId: d.postId, slotIndex: d.slotIndex, label: d.label, before: d.before, after: d.after }; }));
   var wrong = back.fields.filter(function (f) { return saved.wrong[f.key]; }).concat(back.dutyBack.filter(function (d) { return saved.wrong[chatDutyKey_(d)]; }));
   row.status = wrong.length ? CHAT_STATUS_.FAILED : CHAT_STATUS_.DONE;
+  if (!wrong.length && row.notRestored) {
+    row.status = CHAT_STATUS_.OPEN;
+    row.reply = '⚠ 還原了 ' + (back.fields.length + back.dutyBack.length) + ' 項，有 ' + row.notRestored + ' 項沒有還原';
+  }
   if (wrong.length) row.reply = '還原之後核對，這些項目和預期不同，請在填寫介面查看：' + wrong.map(function (f) { return f.label; }).join('、');
 }
 

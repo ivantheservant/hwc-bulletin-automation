@@ -71,23 +71,40 @@ function authorizeAllScopes() {
 }
 
 /**
- * 用途：選單項目「週報系統 ▸ 重新授權（新增權限之後用）」的處理函式。
- *   呼叫同一支 `requireAllScriptScopes_()`；成功之後提示使用者再按
- *   「檢查授權範圍」確認。失敗時照選單慣例寫一筆 `ErrorLog`
- *   （`logMenuError_()`），再用對話框顯示原因與授權指引。
+ * 用途：全部授權範圍是不是已經核准。只讀，不會要求授權。
+ * Args: （無）
+ * Returns:
+ *   {boolean} false＝仍有未核准的，或者查不到。
+ */
+function allScopesGranted_() {
+  try {
+    return ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL).getAuthorizationStatus() === ScriptApp.AuthorizationStatus.NOT_REQUIRED;
+  } catch (err) {
+    return false;
+  }
+}
+
+/**
+ * 用途：選單項目「週報系統 ▸ 重新授權（新增權限之後用）」的處理函式。先說明下一步，再呼叫 `requireAllScriptScopes_()`。
+ *
+ *   ⚠️ 不可以用 try/catch 包住 `requireAllScriptScopes_()`：Google 靠這個例外結束執行，然後彈出授權頁；接住了就只會
+ *   顯示一句失敗，授權頁不會出現。由選單執行，Google 不一定會彈出授權頁，所以事先寫明在編輯器執行 `authorizeAllScopes`。
  * Args: （無）
  * Returns:
  *   {void}
  * Raises:
- *   （無）失敗時寫 `ErrorLog` 並用對話框顯示，不往外拋。
+ *   Error 未授權時，`ScriptApp.requireAllScopes()` 的例外原樣往外拋。這是正常流程，不寫 `ErrorLog`。
  */
 function menuAuthorizeAllScopes_() {
   var ui = SpreadsheetApp.getUi();
-  try {
-    requireAllScriptScopes_();
-    ui.alert('重新授權', '全部授權範圍已核准。請再按「檢查授權範圍」確認。', ui.ButtonSet.OK);
-  } catch (err) {
-    logMenuError_('menuAuthorizeAllScopes_', err);
-    ui.alert('重新授權失敗', enrichAuthError_(err), ui.ButtonSet.OK);
+  if (!allScopesGranted_()) {
+    ui.alert('重新授權', '按「確定」之後，Google 會彈出授權頁，請選擇帳戶，然後按 Allow。\n\n'
+      + '如果沒有彈出授權頁，或者只見到錯誤訊息，請在編輯器授權：\n'
+      + '1. 按試算表選單「Extensions ▸ Apps Script」；\n'
+      + '2. 在頂端的函式清單選擇 ' + AUTHORIZE_FUNCTION_NAME_ + '；\n'
+      + '3. 按「Run」，然後在授權頁按 Allow。\n\n'
+      + '完成之後，請按「檢查授權範圍」確認。', ui.ButtonSet.OK);
   }
+  requireAllScriptScopes_();
+  ui.alert('重新授權', '全部授權範圍已核准。請再按「檢查授權範圍」確認。', ui.ButtonSet.OK);
 }
