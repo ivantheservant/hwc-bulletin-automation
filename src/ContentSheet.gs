@@ -760,7 +760,7 @@ function markContentSheetIncomplete_(quarterId, fileId) {
     .setProperty(CONTENT_SHEET_INCOMPLETE_PREFIX_ + String(quarterId || '').trim(), String(fileId || '').trim());
 }
 
-/** 用途：建立的全部步驟完成（或者記號已經作廢），清走「建立未完成」。 */
+/** 用途：建立的全部步驟完成（或者記號已經作廢），清除「建立未完成」。 */
 function clearContentSheetIncomplete_(quarterId) {
   PropertiesService.getScriptProperties()
     .deleteProperty(CONTENT_SHEET_INCOMPLETE_PREFIX_ + String(quarterId || '').trim());

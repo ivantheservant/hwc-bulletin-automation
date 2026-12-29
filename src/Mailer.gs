@@ -367,7 +367,7 @@ function createSendLogger_(dryRun) {
   };
 }
 
-/** 寫一行 SendLog 時最多等指令碼鎖幾多毫秒。 */
+/** 寫一行 SendLog 時最多等指令碼鎖多久（毫秒）。 */
 var SEND_LOG_LOCK_WAIT_MS_ = 10000;
 
 /**

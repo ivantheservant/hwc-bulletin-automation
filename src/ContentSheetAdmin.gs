@@ -504,7 +504,7 @@ function buildOrRefreshContentSheetLocked_(quarterId, options) {
       notes: '建立季度 ' + qid + ' 的內容表，共 ' + serviceDates.length + ' 個主日。'
         + (resuming ? '上一次建立中途停了，這次用同一個檔案補做完成。' : '')
     });
-    // 全部步驟完成才清走「建立未完成」。
+    // 全部步驟完成才清除「建立未完成」。
     clearContentSheetIncomplete_(qid);
   }
 

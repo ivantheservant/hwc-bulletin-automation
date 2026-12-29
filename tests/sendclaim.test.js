@@ -127,7 +127,7 @@ test('下一個主日不受影響', function () {
   assert.strictEqual(audit(env, 'WEEKLY_SEND_DUPLICATE').length, 0);
 });
 
-test('過期的登記會清走', function () {
+test('過期的登記會清除', function () {
   const env = makeEnv();
   const props = env.sandbox.PropertiesService.getScriptProperties();
   props.setProperty('SEND_CLAIM_WEEKLY_LIVE_2027-09-26', String(Date.now() - 9 * 24 * 3600 * 1000));
@@ -190,7 +190,7 @@ test('管理員摘要：兩個帳戶的每日觸發器先後執行，同一日�
   addTriggerError(env);
   env.sandbox.dailyQuarterAutoCreateTrigger_();
   assert.strictEqual(digestMails(env).length, 1, env.mails.join('、'));
-  // 第二個帳戶仍然見到要通知的事項（清走「上一次摘要時間」，假工作表的 TIMESTAMP 只保留日期）。
+  // 第二個帳戶仍然見到要通知的事項（清除「上一次摘要時間」，假工作表的 TIMESTAMP 只保留日期）。
   env.sandbox.PropertiesService.getScriptProperties().deleteProperty('ADMIN_DIGEST_LAST_AT');
   env.sandbox.dailyQuarterAutoCreateTrigger_();
   assert.strictEqual(digestMails(env).length, 1, env.mails.join('、'));

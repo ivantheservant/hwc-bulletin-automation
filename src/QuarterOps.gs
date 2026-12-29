@@ -271,7 +271,7 @@ function previewContentSheetBuild_(quarterId) {
     return {
       ok: true, quarterId: qid, title: title,
       lines: ['季度：' + qid, '本季主日：' + serviceDates.length + ' 個', '',
-        '這一季的內容表上一次未建立完成。確定之後會用同一個檔案補做，不會另建新檔；已經填寫的內容不會清走。',
+        '這一季的內容表上一次未建立完成。確定之後會用同一個檔案補做，不會另建新檔；已經填寫的內容不會清除。',
         '現有連結：' + String(existing.FILE_URL || '（沒有記錄）')],
       summary: {
         exists: true, willCreate: false, serviceDateCount: serviceDates.length,

@@ -117,7 +117,7 @@ function runFromDailyTrigger(env) {
   env.sandbox.dailyQuarterAutoCreateTrigger_();
 }
 
-/** 補做之後：一個檔案、一行登記、內容與一次做完相同、記號清走。 */
+/** 補做之後：一個檔案、一行登記、內容與一次做完相同、記號清除。 */
 function assertCompleted(env) {
   const files = Object.keys(env.createdSpreadsheets);
   assert.strictEqual(files.length, 1, '多建了檔案：' + files.join('、'));
@@ -224,7 +224,7 @@ test('連續失敗兩次，第三次完成：仍然只有一個檔案', function
   assertCompleted(env);
 });
 
-test('未完成之前已經有人填了：補做不清走', function () {
+test('未完成之前已經有人填了：補做不清除', function () {
   const env = makeEnv({ todayIso: '2027-10-20' });
   halfBuild(env, function (e) { return failOnce(e, 'sortContentListTabs_', 1); });
   const ss = env.contentSpreadsheet();

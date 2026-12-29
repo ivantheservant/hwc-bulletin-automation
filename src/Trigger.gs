@@ -26,12 +26,12 @@ var SEND_CLAIM_PREFIX_ = 'SEND_CLAIM_';
 /** 登記的有效期：星期一寄的主日在七日之內，八日之後的登記已經沒有作用。 */
 var SEND_CLAIM_TTL_MS_ = 8 * 24 * 3600 * 1000;
 
-/** 登記時最多等指令碼鎖幾多毫秒。 */
+/** 登記時最多等指令碼鎖多久（毫秒）。 */
 var SEND_CLAIM_LOCK_WAIT_MS_ = 60000;
 
 /**
  * 用途：獨立審查 A-06：自動寄信之前，在指令碼鎖之內登記「這一次由本次執行負責」。兩個帳戶各自安裝了觸發器時，
- *   只有第一個登記到。試行與正式分開登記；順手清走過期的登記。鎖只在登記時拿着，寄信期間不拿。
+ *   只有第一個登記到。試行與正式分開登記；順手清除過期的登記。鎖只在登記時拿着，寄信期間不拿。
  *   拿不到鎖或者讀寫不到登記時回 `claimed:false`——寧可漏寄（管理員摘要會講、可以用選單補寄），
  *   也不要重寄（寄出了收不回）。
  * Args:
@@ -70,7 +70,7 @@ function sendClaimKey_(kind, dateIso, dryRun) {
   return SEND_CLAIM_PREFIX_ + kind + '_' + (dryRun ? 'DRY' : 'LIVE') + '_' + dateIso;
 }
 
-/** 清走過期的登記。只是整理工作：失敗不影響寄送（下一次登記再清）。 */
+/** 清除過期的登記。只是整理工作：失敗不影響寄送（下一次登記再清）。 */
 function removeExpiredSendClaims_(props, nowMs) {
   try {
     var all = props.getProperties();
