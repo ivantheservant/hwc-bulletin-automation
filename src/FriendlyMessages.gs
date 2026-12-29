@@ -147,9 +147,14 @@ function friendlyWarningText_(w) {
     case 'YEAR_LOGO_NOT_IN_TEMPLATE':
     case 'YEAR_LOGO_UNREADABLE':
       return '年度標誌未能放入這一期週報；Word 照樣產生，用回範本原有的標誌。' + ask;
+    case 'TEMPLATE_UNKNOWN_KEY':
+      return 'Word 範本「' + String((w && w.templateLabel) || '') + '」有系統不認得的標記，這一期的 Word 可能少了一列或一段，'
+        + '或者有一處空白。請在 Word 核對，並通知管理員改正範本。' + ask;
+    case 'PLACEHOLDER_VALUE_MISSING':
+      return 'Word 範本' + (w && w.templateLabel ? '「' + w.templateLabel + '」' : '')
+        + '有一處設定不完整，這一期的 Word 可能有一處空白，或者印出「{{…}}」。請在 Word 核對。' + ask;
     case 'UNKNOWN_PLACEHOLDER':
     case 'RESIDUAL_PLACEHOLDER':
-    case 'PLACEHOLDER_VALUE_MISSING':
     case 'BROKEN_PLACEHOLDER':
     case 'NO_NORMAL_ROW_TEMPLATE':
     case 'NO_FULL_WIDTH_ROW_TEMPLATE':
