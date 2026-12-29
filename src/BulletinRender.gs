@@ -1312,6 +1312,23 @@ function buildTemplateInspectionLines_(report) {
 // =====================================================================
 
 /**
+ * 用途：「產生本週週報（Word）」留空時用的主日＝下一個要寄的主日（`resolveNextSendSundayIso_()`）。
+ * Args: （無）
+ * Returns:
+ *   {{isoDate:string, reason:string}} 算不出時 `isoDate` 是空字串，`reason` 講原因。
+ * Raises:
+ *   （無）
+ */
+function resolveDefaultGenerateSunday_() {
+  try {
+    var next = resolveNextSendSundayIso_();
+    return { isoDate: next.ok ? next.isoDate : '', reason: next.ok ? '' : next.reason };
+  } catch (err) {
+    return { isoDate: '', reason: (err && err.message) ? err.message : String(err) };
+  }
+}
+
+/**
  * 用途：選單項目「產生本週週報（Word）」的處理函式。
  * Args: （無）
  * Returns:
@@ -1320,15 +1337,22 @@ function buildTemplateInspectionLines_(report) {
 function menuGenerateBulletinDocx_() {
   var ui = SpreadsheetApp.getUi();
   try {
-    var defaultDate = getConfig_(CONFIG_KEYS.ROSTER_TEST_DATE, '2027-10-03');
+    // 獨立審查 A-19：預設是下一個要寄的主日，不可以用 ROSTER_TEST_DATE（留空會覆寫那一期的 Word）。
+    var next = resolveDefaultGenerateSunday_();
     var resp = ui.prompt(
       '產生本週週報（Word）',
-      '請輸入主日日期，格式 yyyy-MM-dd（例如 ' + defaultDate + '）：',
+      next.isoDate
+        ? '請輸入主日日期，格式 yyyy-MM-dd。\n留空＝' + next.isoDate + '（下一個要寄的主日）。'
+        : '系統算不出下一個主日，請輸入主日日期，格式 yyyy-MM-dd。\n原因：' + next.reason,
       ui.ButtonSet.OK_CANCEL
     );
     if (resp.getSelectedButton() !== ui.Button.OK) return;
 
-    var isoDate = resp.getResponseText().trim() || defaultDate;
+    var isoDate = resp.getResponseText().trim() || next.isoDate;
+    if (!isoDate) {
+      ui.alert('未能產生週報', '沒有輸入主日日期，所以沒有產生任何檔案。', ui.ButtonSet.OK);
+      return;
+    }
     // 存成最新版並記下 DOC_ID——填寫介面的連結靠它。
     var result = storeLatestBulletinDocx_(isoDate, null, {
       action: 'BULLETIN_DOCX_MENU_SAVE',
