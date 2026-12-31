@@ -130,6 +130,23 @@ test('H-6 確認碼不正確：寫明還可以試多少次和在哪裏看；不�
   assert.strictEqual(row(env.run(cmd('B5', D2, ['重設這一週｜確認碼=' + code]))).status, '等候確認', '作廢之後，原來的確認碼亦不可以用');
 });
 
+test('H-6b 〔最近的批次〕要看得到查詢的答案（測試模式沒有結果電郵，以前只寫「結果見下面」）', function () {
+  const env = makeChatEnv({ config: { DRY_RUN: 'TRUE' } });
+  const res = env.run(cmd('B1', D2, ['填寫欄位｜欄位=序樂｜內容=甲', '查詢發佈狀態', '查詢欠缺']));
+  const recent = plain(env.sandbox.apiListChatBatches()).data.batches[0];
+  [1, 2].forEach(function (i) {
+    const now = row(res, i);
+    assert.ok(now.status === '查詢結果' && now.lines.length > 0, JSON.stringify(now));
+    const later = recent.rows[i];
+    assert.strictEqual(later.reply, '結果見下面');
+    assert.deepStrictEqual(later.lines, now.lines);
+  });
+  assert.strictEqual(recent.rows[0].status, '已執行');
+  assert.deepStrictEqual(recent.rows[0].lines, [], '不是查詢的行照舊');
+  const long = env.sandbox.chatLoggedReply_({ status: '查詢結果', reply: '結果見下面', lines: [new Array(9000).join('字')] });
+  assert.ok(long.length < 4100 && /餘下的略去/.test(long));
+});
+
 test('H-7a 簡體的動作、項目和欄位名稱照樣認得；「內容=」保持原樣；合併成一段亦可以', function () {
   const text = '#指令｜B1｜' + D2 + '｜操作者=某某\n1｜填写栏位｜栏位=本周献花｜内容=简体内容 发布\n2｜查询欠缺\n#完｜B1｜最后编号 2';
   [text, text.split('\n').join(' ')].forEach(function (t) {

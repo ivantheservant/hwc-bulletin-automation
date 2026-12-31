@@ -22,6 +22,9 @@ var CHAT_CONFIRM_PREFIX_ = 'CHAT_CONFIRM_';
 /** 〔最近的批次〕與「週報現況」列出多少批。 */
 var CHAT_RECENT_LIMIT_ = 10;
 
+/** 紀錄內一行查詢答案最多多少字。 */
+var CHAT_LOG_ANSWER_LIMIT_ = 4000;
+
 /**
  * 用途：一次執行最多用多少秒（Config `CHAT_TIME_BUDGET_SEC`；最多 240，令單次執行不會超過 5 分鐘）。
  * Args: （無）
@@ -112,6 +115,19 @@ function executeChatBatch_(plan, ctx) {
 }
 
 /**
+ * 用途：寫入紀錄的回覆。查詢的答案一併寫入，否則自動收件而又沒有結果電郵（測試模式）時，沒有地方看得到。純函式。
+ * Args:
+ *   row {Object} 一行指令。
+ * Returns:
+ *   {string} 查詢＝第一行是回覆，之後每行一項答案；太長就截斷並寫明。
+ */
+function chatLoggedReply_(row) {
+  if (row.status !== CHAT_STATUS_.ANSWER || !row.lines || row.lines.length === 0) return row.reply;
+  var text = [row.reply].concat(row.lines).join('\n');
+  return text.length > CHAT_LOG_ANSWER_LIMIT_ ? text.slice(0, CHAT_LOG_ANSWER_LIMIT_) + '\n（餘下的略去，請在填寫介面查看）' : text;
+}
+
+/**
  * 用途：在紀錄加入一批（總結行＋每行指令）。
  * Args:
  *   plan {Object} 會填上 `headRowNo` 和每行的 `rowNo`。　ctx {Object}　status {string}
@@ -125,7 +141,7 @@ function openChatBatchLog_(plan, ctx, status) {
   var rows = [Object.assign({ LINE_NO: 0, ACTION: '', STATUS: status, REPLY: plan.error }, base)].concat(plan.rows.map(function (r) {
     return Object.assign({ LINE_NO: r.no, ACTION: r.action, FIELD: r.fields[F.TARGET], WAS_VALUE: r.fields[F.WAS],
       CONTENT: chatLoggedContent_(r), SOURCE_TEXT: hideChatCodes_(r.fields[F.SOURCE_TEXT] || ''),
-      STATUS: r.status, REPLY: hideChatCodes_(r.reply) }, base);
+      STATUS: r.status, REPLY: hideChatCodes_(chatLoggedReply_(r)) }, base);
   }));
   var nos = appendChatLogRows_(rows);
   plan.headRowNo = nos[0];
@@ -601,7 +617,11 @@ function apiListChatBatches() {
       return { at: h.UPDATED_AT, id: h.BATCH_ID, isoDate: h.SERVICE_DATE, status: h.STATUS, reply: h.REPLY, fileName: h.FILE_NAME, operator: h.OPERATOR,
         confirmCode: saved ? saved.code : '',
         rows: h.BATCH_ID ? log.filter(function (r) { return Number(r.LINE_NO) > 0 && r.SERVICE_DATE === h.SERVICE_DATE && r.BATCH_ID === h.BATCH_ID; })
-          .map(function (r) { return { no: r.LINE_NO, action: r.ACTION, field: r.FIELD, status: r.STATUS, reply: r.REPLY }; }) : [] };
+          .map(function (r) {
+            // 查詢的答案寫在回覆的第二行起（`chatLoggedReply_()`）。
+            var parts = r.STATUS === CHAT_STATUS_.ANSWER ? String(r.REPLY).split('\n') : [r.REPLY];
+            return { no: r.LINE_NO, action: r.ACTION, field: r.FIELD, status: r.STATUS, reply: parts[0], lines: parts.slice(1) };
+          }) : [] };
     }) };
   }, { functionName: 'apiListChatBatches' });
 }
