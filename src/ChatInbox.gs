@@ -267,6 +267,9 @@ function isChatHeadOpen_(head) {
   return head.STATUS === CHAT_STATUS_.RUNNING || head.STATUS === CHAT_STATUS_.PARTIAL;
 }
 
+/** 因為未確定而沒有執行的一批，紀錄的內容摘要加上這個開頭：得到確定之後再交同樣的內容，才不會當作已經處理過。 */
+var CHAT_UNASKED_HASH_PREFIX_ = '未確定-';
+
 /**
  * 用途：處理一個檔案（在鎖之內）。
  * Args:
@@ -280,7 +283,9 @@ function processChatInboxFile_(file, work) {
     var batch = file.batches[i];
     var hash = chatBatchHash_(batch);
     var log = readChatLog_();
-    var head = chatLogHeads_(log).filter(function (r) { return r.FILE_ID === file.id && r.SOURCE_BATCH_ID === batch.id && r.CONTENT_HASH === hash; })[0] || null;
+    var head = chatLogHeads_(log).filter(function (r) {
+      return r.FILE_ID === file.id && r.SOURCE_BATCH_ID === batch.id && (r.CONTENT_HASH === hash || r.CONTENT_HASH === CHAT_UNASKED_HASH_PREFIX_ + hash);
+    })[0] || null;
     if (head && head.STATUS !== CHAT_STATUS_.PARTIAL) continue;              // 這個檔案的這一批已經做過。
     if (work.isLate()) return false;
     if (runChatInboxBatch_(file, batch, hash, head, log, work) === CHAT_STATUS_.PARTIAL) return false;
@@ -302,6 +307,12 @@ function runChatInboxBatch_(file, batch, hash, head, log, work) {
     plan = planChatBatch_(batch, log, head ? { resume: head } : {});
     plan.hash = hash;
     if (head) return resumeChatBatch_(plan, head, ctx);
+    var unasked = plan.error ? '' : chatAskFirstProblem_(batch);
+    if (unasked) {
+      plan.error = unasked;
+      plan.hash = CHAT_UNASKED_HASH_PREFIX_ + hash;
+      plan.rows.forEach(function (r) { r.status = CHAT_STATUS_.STOPPED; r.reply = ''; r.lines = []; });
+    }
     if (!plan.error) return executeChatBatch_(plan, ctx);
     // 整批不可以執行：一樣留下紀錄，下一次才不會再通知。
     plan.logId = uniqueChatBatchId_(log, plan.isoDate, plan.id || 'B0');

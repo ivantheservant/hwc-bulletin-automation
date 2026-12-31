@@ -226,6 +226,8 @@ test('D-4 確認碼只在畫面、提交人的電郵和〔最近的批次〕顯�
     return plain(env.sandbox.apiListChatBatches()).data.batches.filter(function (b) { return b.status === '等候確認'; })[0];
   };
   assert.strictEqual(waiting().confirmCode, code);
+  assert.ok(waiting().rows[0].lines.length > 0, '〔最近的批次〕要列出影響，測試模式沒有電郵可以看');
+  assert.ok(plain(env.sandbox.apiGetChatStatusText()).data.text.indexOf('第 1 行｜等候確認｜更新事奉名單') !== -1);
   env.setUser('editor@x.com');
   assert.strictEqual(waiting().confirmCode, '');
 });
