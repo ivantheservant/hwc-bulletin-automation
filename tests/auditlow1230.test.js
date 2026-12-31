@@ -340,7 +340,7 @@ test('4-1 財政報告：兩個報告都由 10 開始編次序 → 匯入與每�
 });
 
 test('4-1 轉主日時載入失敗：下拉轉回畫面那一個主日，並在訊息講明', function () {
-  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'Script.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'Script.html'), 'utf8').replace(/\r\n/g, '\n');
   const start = js.indexOf('function keepPreviousWeekSelected(');
   const body = js.slice(start, js.indexOf('\n  }\n', start) + 4);
   const synced = [];

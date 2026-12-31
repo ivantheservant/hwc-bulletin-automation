@@ -43,7 +43,8 @@ function makeEnv(o) {
   const today = opts.today === undefined ? '2027-11-08' : opts.today;
   const original = sb.Utilities.formatDate;
   sb.Utilities.formatDate = function (date, tz, pattern) {
-    return pattern === 'yyyy-MM-dd' && date && date.getFullYear() !== 2027 ? today : original(date, tz, pattern);
+    // 「現在」＝和真正的時鐘相差 5 秒之內；不可以用年份分辨，否則到了 2027 年就失效。
+    return pattern === 'yyyy-MM-dd' && date && Math.abs(date.getTime() - Date.now()) < 5000 ? today : original(date, tz, pattern);
   };
   env.prompts = [];
   const ui = sb.SpreadsheetApp.getUi();
