@@ -24,6 +24,8 @@ var CHAT_RECENT_LIMIT_ = 10;
 
 /** 紀錄內一行查詢答案最多多少字。 */
 var CHAT_LOG_ANSWER_LIMIT_ = 4000;
+/** 這些狀態的紀錄，回覆第二行起是逐項的內容：查詢的答案、等候確認的影響。 */
+var CHAT_LINED_STATUSES_ = Object.freeze(['查詢結果', '等候確認']);
 
 /**
  * 用途：一次執行最多用多少秒（Config `CHAT_TIME_BUDGET_SEC`；最多 240，令單次執行不會超過 5 分鐘）。
@@ -115,14 +117,14 @@ function executeChatBatch_(plan, ctx) {
 }
 
 /**
- * 用途：寫入紀錄的回覆。查詢的答案一併寫入，否則自動收件而又沒有結果電郵（測試模式）時，沒有地方看得到。純函式。
+ * 用途：寫入紀錄的回覆。查詢的答案和等候確認的影響一併寫入，否則自動收件而又沒有結果電郵（測試模式）時，沒有地方看得到。純函式。
  * Args:
  *   row {Object} 一行指令。
  * Returns:
- *   {string} 查詢＝第一行是回覆，之後每行一項答案；太長就截斷並寫明。
+ *   {string} 查詢、等候確認＝第一行是回覆，之後每行一項；太長就截斷並寫明。
  */
 function chatLoggedReply_(row) {
-  if (row.status !== CHAT_STATUS_.ANSWER || !row.lines || row.lines.length === 0) return row.reply;
+  if (CHAT_LINED_STATUSES_.indexOf(row.status) === -1 || !row.lines || row.lines.length === 0) return row.reply;
   var text = [row.reply].concat(row.lines).join('\n');
   return text.length > CHAT_LOG_ANSWER_LIMIT_ ? text.slice(0, CHAT_LOG_ANSWER_LIMIT_) + '\n（餘下的略去，請在填寫介面查看）' : text;
 }
@@ -194,7 +196,7 @@ function runChatBatchSteps_(plan, ctx) {
       }
     }
     rows.forEach(function (r) {
-      noteChatLogRow_(plan, r.rowNo, { STATUS: r.status, REPLY: hideChatCodes_(r.reply), CHANGES_JSON: chatChangesJson_(r.logged) });
+      noteChatLogRow_(plan, r.rowNo, { STATUS: r.status, REPLY: hideChatCodes_(chatLoggedReply_(r)), CHANGES_JSON: chatChangesJson_(r.logged) });
     });
   });
 }
@@ -618,8 +620,8 @@ function apiListChatBatches() {
         confirmCode: saved ? saved.code : '',
         rows: h.BATCH_ID ? log.filter(function (r) { return Number(r.LINE_NO) > 0 && r.SERVICE_DATE === h.SERVICE_DATE && r.BATCH_ID === h.BATCH_ID; })
           .map(function (r) {
-            // 查詢的答案寫在回覆的第二行起（`chatLoggedReply_()`）。
-            var parts = r.STATUS === CHAT_STATUS_.ANSWER ? String(r.REPLY).split('\n') : [r.REPLY];
+            // 查詢的答案和等候確認的影響寫在回覆的第二行起（`chatLoggedReply_()`）。
+            var parts = CHAT_LINED_STATUSES_.indexOf(r.STATUS) !== -1 ? String(r.REPLY).split('\n') : [r.REPLY];
             return { no: r.LINE_NO, action: r.ACTION, field: r.FIELD, status: r.STATUS, reply: parts[0], lines: parts.slice(1) };
           }) : [] };
     }) };

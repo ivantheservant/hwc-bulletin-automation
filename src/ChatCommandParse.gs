@@ -5,7 +5,7 @@
  *
  * 同工用 Gemini 把要做的事寫成固定格式，連同整個回覆一併貼上，或者放在一個 Google 文件內：
  *
- *   #指令｜B1｜2028-04-16｜操作者=某同工
+ *   #指令｜B1｜2028-04-16｜操作者=某同工｜他的回覆=確定
  *   1｜填寫欄位｜欄位=序樂｜原本=甲｜內容=乙｜原文=序樂改為乙
  *   #完｜B1｜最後編號 1
  *
@@ -189,6 +189,53 @@ function parseChatIsoDate_(text) {
   return (!isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso) ? iso : '';
 }
 
+/** 「#指令」一行的項目：AI 照抄提交人看過全部改動之後的回覆。 */
+var CHAT_REPLY_KEY_ = '他的回覆';
+/** 表示確定的字眼。用戶會用口語回答，所以口語字眼亦要認得。 */
+var CHAT_AGREE_RE_ = /交給系統|全部正確|沒問題|可以|確定|確認|正確|同意|照做|照辦|照加|加入|提交|執行|交啦|冇錯|goahead|confirmed|confirm|correct|right|yeah|yes|yep|sure|okay|ok|係|是|對|啱|岩|好|得|👍|✅|👌|🆗/gu;
+/** 確定時常見的陪襯字眼，沒有新的改動。順帶叫系統檢查、調整、儲存等動作，不是改動清單。 */
+var CHAT_AGREE_FILLER_RE_ = /麻煩|謝謝|多謝|唔該晒|唔該|辛苦|幫我|現在|立即|即刻|馬上|清楚|改動|更改|更新|清單|內容|以上|上面|全部|所有|這樣|這些|就這|咁樣|gemini|thankyou|thanks|please|pls|doit|之後|然後|跟住|跟著|順便|做完|完成後|一併|一齊|一起|同埋|檢查|調整|儲存|生成初稿|生成|初稿|製作|系統|職事表|週報|word|pdf|all|it|is|that|go|[先都晒就照按做辦改咁的嘅了啦喇呀啊吧嚕囉喎架㗎哦嗯你我請去並那嗰也埋同和及讓叫幫個份要他她佢們]/gu;
+
+/**
+ * 用途：「#指令」一行主日之後的部分：操作者，以及提交人的回覆（`CHAT_REPLY_KEY_`）。純函式。
+ * Args:
+ *   parts {string[]} 以「｜」分開的各段。
+ * Returns:
+ *   {{operator:string, said:string}}
+ */
+function splitChatHead_(parts) {
+  var said = '';
+  var rest = parts.filter(function (part) {
+    var m = /^\s*([^=＝]+?)\s*[=＝]([\s\S]*)$/.exec(part);
+    if (!m || m[1].replace(/\s+/g, '') !== CHAT_REPLY_KEY_) return true;
+    said = m[2].trim();
+    return false;
+  });
+  var op = /[=＝]([\s\S]*)$/.exec(rest.join('｜'));
+  return { operator: op ? op[1].trim() : '', said: said };
+}
+
+/**
+ * 用途：這句說話是不是**只**表示確定。取走表示確定的字眼和陪襯字眼之後，不可以還有其他內容。純函式。
+ *   「確定」「係，冇問題」「5 項全部正確」是；「司琴改為某人」「確定，另外改序樂」「不對」不是。寧可多問一次，亦不可以把更正當作確定。
+ * Args:
+ *   text {string} 提交人的原話。
+ * Returns:
+ *   {boolean}
+ */
+function isChatAgreement_(text) {
+  var t = chatHalfWidth_(text).toLowerCase().replace(/\bb\d+(?:t\d+)?(?:-\d+)*/g, '')
+    .replace(/(?:這|第)?\s*(?:\d+|[一二兩三四五六七八九十]+)\s*(?:項|個|行|樣|格)/g, '').replace(/[?？]/g, '嗎')
+    .replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]/gu, '')
+    .replace(/(?:完全)?(?:沒有|沒|冇|無)(?:甚麼|什麼|乜嘢|乜)?(?:問題|錯誤|錯|其他|補充)(?:了|喇|啦)?|無誤|(?:不用|不需要|唔使|唔駛)(?:再)?(?:改|問)(?:了|喇|啦)?/g, '好');
+  if (t === '' || t.length > 40) return false;
+  var left = t.replace(CHAT_AGREE_RE_, '');
+  if (left === t) return false;
+  // 「確定取消」：清單本身是取消；單單「取消」不是確定
+  if (/確定|確認/.test(t)) left = left.replace(/取消/g, '');
+  return left.replace(CHAT_AGREE_FILLER_RE_, '') === '';
+}
+
 /**
  * 用途：由任意文字抽出全部指令批次，並核對每一批是否完整。純函式。
  * Args:
@@ -201,7 +248,7 @@ function extractChatBatches_(text) {
   var batches = [];
   var open = null;
   function start(id) {
-    var b = { id: id, isoDate: '', operator: '', rows: [], error: '', unfinished: false };
+    var b = { id: id, isoDate: '', operator: '', said: '', rows: [], error: '', unfinished: false };
     batches.push(b);
     return b;
   }
@@ -222,8 +269,9 @@ function extractChatBatches_(text) {
       closeUnfinished();
       open = start(batchId(parts[1]));
       open.isoDate = parseChatIsoDate_(parts[2]);
-      var op = /[=＝]([\s\S]*)$/.exec(parts.slice(3).join('｜'));
-      open.operator = op ? op[1].trim() : '';
+      var rest = splitChatHead_(parts.slice(3));
+      open.operator = rest.operator;
+      open.said = rest.said;
       if (!/^[A-Z0-9][A-Z0-9-]{0,19}$/.test(open.id)) open.error = '「#指令」這一行沒有批次編號，或者編號不正確（例如 B1）';
       else if (!open.isoDate) {
         open.error = '「#指令」這一行的主日「' + String(parts[2] || '').trim().slice(0, 20) + '」不正確，要寫成 2028-04-16 這種格式';

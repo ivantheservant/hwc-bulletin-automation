@@ -71,9 +71,9 @@ function makeChatEnv(o) {
   return env;
 }
 
-/** 組一批指令。 */
-function cmd(id, iso, rows) {
-  return ['#指令｜' + id + '｜' + iso + '｜操作者=某同工'].concat(rows.map(function (r, i) { return (i + 1) + '｜' + r; }),
+/** 組一批指令。`reply`＝提交人看過全部改動之後的回覆，預設「確定」；`null`＝沒有寫這一項。 */
+function cmd(id, iso, rows, reply) {
+  return ['#指令｜' + id + '｜' + iso + '｜操作者=某同工' + (reply === null ? '' : '｜他的回覆=' + (reply || '確定'))].concat(rows.map(function (r, i) { return (i + 1) + '｜' + r; }),
     ['#完｜' + id + '｜最後編號 ' + rows.length]).join('\n');
 }
 

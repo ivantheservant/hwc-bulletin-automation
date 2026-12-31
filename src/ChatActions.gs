@@ -18,8 +18,9 @@
  * 用途：全部動作的登記表。寫成函式：各個 `plan`／`run` 在別的檔案，叫的時候才取（不受載入次序影響）。
  * Args: （無）
  * Returns:
- *   {Object<string,Object>} 動作名稱 → `{query, edits, save, confirm, alone, noWeek, fields:string[], plan, run}`。
+ *   {Object<string,Object>} 動作名稱 → `{query, edits, save, confirm, alone, noWeek, askFirst, fields:string[], plan, run}`。
  *     `edits`＝已發佈或已封存的主日不可以做；`save`＝同一批的一併經一次儲存寫入；`alone`＝不可以和其他更改放在同一批；
+ *     `askFirst`＝AI 要先列出全部改動，得到提交人確定才可以交來（見 `chatAskFirstProblem_()`；`confirm` 的動作另有確認碼）；
  *     `noWeek`＝那一日未有週報亦可以做；`fields`＝除了欄位、原本、內容、原文之外還可以寫的項目。
  */
 function chatActionSpecs_() {
@@ -29,25 +30,42 @@ function chatActionSpecs_() {
   [A.QUERY_WEEK, A.QUERY_MISSING, A.QUERY_DIFF, A.QUERY_VERSIONS, A.QUERY_PUBLISH, A.PREVIEW].forEach(function (name) {
     out[name] = { query: true };
   });
-  out[A.FILL] = { edits: true, save: true, plan: planChatFill_ };
-  out[A.DUTY] = { edits: true, save: true, plan: planChatDuty_ };
-  out[A.ORDER] = { edits: true, save: true, plan: planChatArrange_ };
-  out[A.HIDE] = { edits: true, save: true, plan: planChatArrange_ };
-  out[A.SHOW] = { edits: true, save: true, plan: planChatArrange_ };
-  out[A.ADD] = { edits: true, save: true, fields: [F.POSITION, F.POSTURE], plan: planChatArrange_ };
+  out[A.FILL] = { askFirst: true, edits: true, save: true, plan: planChatFill_ };
+  out[A.DUTY] = { askFirst: true, edits: true, save: true, plan: planChatDuty_ };
+  out[A.ORDER] = { askFirst: true, edits: true, save: true, plan: planChatArrange_ };
+  out[A.HIDE] = { askFirst: true, edits: true, save: true, plan: planChatArrange_ };
+  out[A.SHOW] = { askFirst: true, edits: true, save: true, plan: planChatArrange_ };
+  out[A.ADD] = { askFirst: true, edits: true, save: true, fields: [F.POSITION, F.POSTURE], plan: planChatArrange_ };
   out[A.RESTORE] = { edits: true, alone: true, plan: planChatRestore_, run: runChatRestore_ };
   out[A.ROSTER] = { edits: true, confirm: true, plan: planChatRoster_, run: runChatRoster_ };
   out[A.IMPORT] = { edits: true, plan: planChatImport_, run: runChatImport_ };
   out[A.RESTORE_VERSION] = { edits: true, confirm: true, alone: true, plan: planChatRestoreVersion_, run: runChatRestoreVersion_ };
   out[A.RESET] = { edits: true, confirm: true, alone: true, plan: planChatReset_, run: runChatReset_ };
-  out[A.SPECIAL_ADD] = { alone: true, noWeek: true, plan: planChatSpecialAdd_, run: runChatSpecialAdd_ };
-  out[A.SPECIAL_SOURCE] = { edits: true, alone: true, plan: planChatSpecialSource_, run: runChatSpecialSource_ };
+  out[A.SPECIAL_ADD] = { askFirst: true, alone: true, noWeek: true, plan: planChatSpecialAdd_, run: runChatSpecialAdd_ };
+  out[A.SPECIAL_SOURCE] = { askFirst: true, edits: true, alone: true, plan: planChatSpecialSource_, run: runChatSpecialSource_ };
   out[A.SPECIAL_CANCEL] = { edits: true, confirm: true, alone: true, plan: planChatSpecialCancel_, run: runChatSpecialCancel_ };
   out[A.FILE] = { plan: planChatFiles_, run: runChatFiles_ };
   out[A.MAIL] = { plan: planChatFiles_, run: runChatFiles_ };
   out[A.PUBLISH] = { confirm: true, alone: true, fields: [F.RECIPIENT, F.ATTACH], plan: planChatDeliver_, run: runChatDeliver_ };
   out[A.SEND] = { confirm: true, alone: true, fields: [F.RECIPIENT, F.ATTACH], plan: planChatDeliver_, run: runChatDeliver_ };
   return out;
+}
+
+/**
+ * 用途：這一批由 AI 直接交來（沒有人在填寫介面看過），而系統看不到提交人確定過 ⇒ 不可以執行的原因。純函式。
+ *   AI 在同一個對話談了幾句之後會忘記先問，所以一定由系統擋住，不可以只靠它記得。
+ * Args:
+ *   batch {Object} `extractChatBatches_()` 的一批。
+ * Returns:
+ *   {string} 空字串＝可以執行。
+ */
+function chatAskFirstProblem_(batch) {
+  var specs = chatActionSpecs_();
+  var count = batch.rows.filter(function (r) { return specs[r.action] && specs[r.action].askFirst; }).length;
+  if (batch.error || !count || isChatAgreement_(batch.said)) return '';
+  return (batch.said ? '你的回覆「' + String(batch.said).replace(/\s+/g, ' ').slice(0, 30) + '」不是表示確定，所以這 ' + count + ' 項改動沒有執行。'
+    : '系統看不到你確定過這 ' + count + ' 項改動，所以沒有執行。')
+    + '請回到 Gemini，請它把全部改動列出來給你看；沒有問題就回覆「確定」，不對就直接告訴它要改甚麼';
 }
 
 /** 系統轉換的 PDF：真實環境試過有符號變成方格、文字重疊和換行錯誤。 */
